@@ -1,6 +1,7 @@
 import './style.css';
 import { ChiptuneSynth } from './audio/synth';
 import { PRNG } from './sim/prng';
+import { calculateTileDepth, renderTile2_75D, renderShadow2_75D, applyDepthShading } from './graphics/renderer-2_75d';
 
 type Terrain = 'meadow' | 'forest' | 'field' | 'ruin' | 'ridge' | 'water';
 type CommanderClass = 'Vanguard' | 'Tactician' | 'Warden' | 'Arcanist' | 'Broker' | 'Ranger';
@@ -1465,10 +1466,16 @@ function drawBackground() {
 
 function drawTile(tile: Tile) {
   const point = tilePoint(tile.x, tile.y);
+  
+  // Calculate depth based on tile position
+  const depth = calculateTileDepth(tile.x, tile.y, ROWS, COLS);
+  
   if (!tile.seen) {
+    // Unseen tiles: flat diamond without depth
     drawDiamond(point.x, point.y, '#060c14', '#16212a');
     return;
   }
+  
   const colors: Record<Terrain, string> = {
     meadow: '#234337',
     forest: '#173a2d',
@@ -1477,8 +1484,35 @@ function drawTile(tile: Tile) {
     ridge: '#2b3940',
     water: '#1b4252'
   };
+  
   const near = Math.hypot(tile.x - state.position.x, tile.y - state.position.y) < 2.5;
-  drawDiamond(point.x, point.y, colors[tile.terrain], near ? '#a4cab888' : '#72897f44');
+  const baseColor = colors[tile.terrain];
+  const highlightColor = near ? '#a4cab888' : '#72897f44';
+  
+  // Draw 2.75D tile with depth awareness
+  const hx = TILE_W + 2;
+  const hy = TILE_H + 4;
+  renderTile2_75D(ctx, point.x - hx, point.y - hy, hx * 2, hy * 2, baseColor, depth, true);
+  
+  // Add highlight color with atmospheric perspective
+  ctx.globalAlpha = Math.max(0.1, 1 - depth * 0.3);
+  ctx.fillStyle = highlightColor;
+  ctx.beginPath();
+  ctx.moveTo(point.x, point.y - hy);
+  ctx.lineTo(point.x + hx, point.y);
+  ctx.lineTo(point.x, point.y + hy);
+  ctx.lineTo(point.x - hx, point.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  
+  // Add subtle shadow based on depth
+  renderShadow2_75D(ctx, point.x - hx, point.y, hx * 2, hy, depth);
+  
+  // Apply atmospheric perspective
+  applyDepthShading(ctx, point.x - hx, point.y - hy, hx * 2, hy * 2, depth);
+  
+  // Draw details with depth-aware rendering
   if (tile.terrain === 'forest') drawTree(point.x, point.y, tile.tone);
   if (tile.terrain === 'field') drawField(point.x, point.y);
   if (tile.terrain === 'ruin') drawRuin(point.x, point.y);
