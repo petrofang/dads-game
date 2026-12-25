@@ -1,8 +1,8 @@
 # Ember Atlas
 
-A playable life-and-legacy roguelite. This reset centers a persistent procedural
-realm, short human lives, village trust, discovered places, relics, and heir
-continuity rather than a static trailer or isolated map prototype.
+A playable **command-cascade roguelite** focused on a controller commander,
+faction politics, seasonal order resolution, morale/approval-driven disobedience,
+and up to 16 malleable commanders in one persistent seed.
 
 ## Assets
 
@@ -33,9 +33,14 @@ npm run build
 
 ## Play
 
-Click a passable tile or use WASD/arrow keys to move. Use **E** to inspect the
-current tile and **C** to make camp. Progress is saved automatically in the
-browser.
+Click a passable tile or use WASD/arrow keys to move.
+
+- Use **E** (or **Approach location**) to trigger location choices.
+- Click commanders to issue orders (`hold`, `patrol`, `raid`, `trade`, `inspire`) and cycle gear.
+- Use **Run season** to resolve all commander directives and faction shifts.
+- Use **Rest one year** to age forward and build legacy continuity.
+
+Progress is saved automatically in browser storage.
 
 ## GitHub Pages
 
