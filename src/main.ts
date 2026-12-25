@@ -56,6 +56,7 @@ interface Commander {
   recruitDifficulty: number;
   equipment: Record<'weapon' | 'armor' | 'trinket', GearItem>;
   controller: boolean;
+  inCascade: boolean;
 }
 
 interface SaveData {
@@ -68,6 +69,7 @@ interface SaveData {
   grain: number;
   timber: number;
   relics: number;
+  cohortCap: number;
   controllerId: string;
   location: { x: number; y: number };
   factions: Faction[];
@@ -125,13 +127,14 @@ shell.innerHTML = `
     </nav>
   </header>
 
-  <aside class="life-card">
+  <aside class="life-card panel" data-panel="life">
     <h2>Controller life</h2>
     <div class="life-row"><span>Heir</span><b id="heir"></b></div>
     <div class="life-row"><span>Age</span><b id="age"></b></div>
     <div class="life-row"><span>Year</span><b id="year"></b></div>
     <div class="life-row"><span>Legacy</span><b id="legacy"></b></div>
     <div class="life-row"><span>Reputation</span><b id="reputation"></b></div>
+    <div class="life-row"><span>Cohort cap</span><b id="cohortCap"></b></div>
     <div class="life-track"><i id="lifeBar"></i></div>
     <div class="resources">
       <div><span>Grain</span><b id="grain"></b></div>
@@ -141,7 +144,7 @@ shell.innerHTML = `
     <button id="rest" class="primary">Rest one year</button>
   </aside>
 
-  <aside class="commander-card">
+  <aside class="commander-card panel" data-panel="commanders">
     <div class="commander-head">
       <h2>Commanders</h2>
       <b id="commanderCount">1 / 16</b>
@@ -150,7 +153,7 @@ shell.innerHTML = `
     <section id="commanderDetail" class="commander-detail"></section>
   </aside>
 
-  <aside class="faction-card">
+  <aside class="faction-card panel" data-panel="politics">
     <h2>Politics</h2>
     <div id="factionList"></div>
     <div class="season-actions">
@@ -165,10 +168,24 @@ shell.innerHTML = `
     <p id="placeCopy">Click visible tiles or use WASD/arrow keys. Press E to approach notable targets.</p>
   </section>
 
-  <aside class="log-card">
+  <aside class="log-card panel" data-panel="log">
     <span>CAMPAIGN LOG</span>
     <div id="log"></div>
   </aside>
+
+  <section class="mobile-hud">
+    <div class="mobile-tabs">
+      <button class="mobile-tab active" data-panel-target="commanders">Party</button>
+      <button class="mobile-tab" data-panel-target="life">Life</button>
+      <button class="mobile-tab" data-panel-target="politics">Politics</button>
+      <button class="mobile-tab" data-panel-target="log">Log</button>
+    </div>
+    <div class="mobile-actions">
+      <button id="mobileApproach">Approach</button>
+      <button id="mobileSeason" class="primary">Season</button>
+      <button id="mobileRest">Rest</button>
+    </div>
+  </section>
 
   <section id="modal" class="modal" hidden>
     <article>
@@ -244,11 +261,29 @@ function bindUi() {
   q<HTMLButtonElement>('#rest').onclick = restYear;
   q<HTMLButtonElement>('#runSeason').onclick = runSeason;
   q<HTMLButtonElement>('#approach').onclick = approachLocation;
+  q<HTMLButtonElement>('#mobileRest').onclick = restYear;
+  q<HTMLButtonElement>('#mobileSeason').onclick = runSeason;
+  q<HTMLButtonElement>('#mobileApproach').onclick = approachLocation;
   q<HTMLButtonElement>('#newHeir').onclick = spawnHeir;
+  bindMobilePanels();
   canvas.addEventListener('pointerdown', handleCanvasClick);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
   window.addEventListener('beforeunload', save);
+}
+
+function bindMobilePanels() {
+  const tabs = Array.from(shell.querySelectorAll<HTMLButtonElement>('.mobile-tab'));
+  const setPanel = (next: string) => {
+    const current = shell.dataset.mobilePanel ?? 'commanders';
+    const panel = current === next ? '' : next;
+    shell.dataset.mobilePanel = panel;
+    tabs.forEach((tab) => tab.classList.toggle('active', tab.dataset.panelTarget === panel));
+  };
+  shell.dataset.mobilePanel = 'commanders';
+  tabs.forEach((tab) => {
+    tab.onclick = () => setPanel(tab.dataset.panelTarget ?? 'commanders');
+  });
 }
 
 function frame(now: number) {
@@ -560,6 +595,11 @@ function openVillageMoment(village: Village) {
 }
 
 function openRecruitMoment(commander: Commander) {
+  const cap = currentCohortCap();
+  if (controlled().length >= cap) {
+    addLog(`Cohort cap reached (${cap}). Build legacy or raise another heir to expand.`);
+    return;
+  }
   const chance = recruitmentChance(commander, 0);
   openModal(
     commander.name,
@@ -569,7 +609,7 @@ function openRecruitMoment(commander: Commander) {
         label: 'Recruit to cascade',
         detail: 'Consumes 2 reputation',
         run: () => {
-          if (controlled().length >= MAX_COMMANDERS) return addLog('Cascade is full (16).');
+          if (controlled().length >= currentCohortCap()) return addLog(`Cohort cap reached (${currentCohortCap()}).`);
           if (state.reputation < 2) return addLog('Need at least 2 reputation.');
           state.reputation -= 2;
           attemptRecruit(commander, 0);
@@ -594,10 +634,14 @@ function openRecruitMoment(commander: Commander) {
 }
 
 function attemptRecruit(commander: Commander, bonus: number) {
+  if (controlled().length >= currentCohortCap()) {
+    addLog(`Cohort cap reached (${currentCohortCap()}).`);
+    return;
+  }
   const chance = recruitmentChance(commander, bonus);
   const prng = new PRNG(state.seed + state.year * 13 + commander.pawns * 5 + state.reputation);
   if (prng.next() <= chance) {
-    commander.factionId = null;
+    commander.inCascade = true;
     commander.approval = clamp(commander.approval + 12, 0, 100);
     commander.morale = clamp(commander.morale + 8, 0, 100);
     addLog(`${commander.name} joined your command cascade.`);
@@ -622,6 +666,10 @@ function recruitmentChance(commander: Commander, bonus: number) {
 }
 
 function revealRoamers() {
+  if (controlled().length >= currentCohortCap()) {
+    addLog(`Your roster is full at ${currentCohortCap()}. Increase clout to unlock more slots.`);
+    return;
+  }
   const roamers = state.commanders.filter((commander) => !isControlled(commander.id) && commander.factionId === null);
   if (roamers.length === 0) return addLog('No free commanders left to reveal.');
   const prng = new PRNG(state.seed + state.year * 41 + state.reputation * 3);
@@ -686,6 +734,11 @@ function spawnHeir() {
     commander.approval = clamp(commander.approval - 5, 0, 100);
     commander.morale = clamp(commander.morale - 3, 0, 100);
   });
+  const newCap = progressionCap();
+  if (newCap > state.cohortCap) {
+    state.cohortCap = newCap;
+    addLog(`Your family name carries farther: cohort cap increased to ${state.cohortCap}.`);
+  }
   q('#death').hidden = true;
   eventOpen = false;
   path = [];
@@ -702,11 +755,12 @@ function updateUi() {
   q('#year').textContent = String(state.year);
   q('#legacy').textContent = String(Math.floor(state.legacy));
   q('#reputation').textContent = String(Math.floor(state.reputation));
+  q('#cohortCap').textContent = String(currentCohortCap());
   q('#grain').textContent = String(state.grain);
   q('#timber').textContent = String(state.timber);
   q('#relics').textContent = String(state.relics);
   q('#lifeBar').style.width = `${Math.max(0, Math.min(100, ((state.age - 18) / 52) * 100))}%`;
-  q('#commanderCount').textContent = `${controlled().length} / ${MAX_COMMANDERS}`;
+  q('#commanderCount').textContent = `${controlled().length} / ${currentCohortCap()}`;
 
   renderCommanders();
   renderFactions();
@@ -819,7 +873,7 @@ function renderContext() {
   if (recruit) {
     q('#placeTag').textContent = 'ROAMING COMMANDER';
     q('#placeTitle').textContent = recruit.name;
-    q('#placeCopy').textContent = `${recruit.class} · ${recruit.personality} · Press E to recruit`;
+    q('#placeCopy').textContent = `${recruit.class} · ${recruit.personality} · Press E to recruit (${controlled().length}/${currentCohortCap()} slots)`;
     return;
   }
   const tile = world.tiles[state.location.y][state.location.x];
@@ -1110,7 +1164,18 @@ function controlled() {
 
 function isControlled(commanderId: string) {
   const commander = state.commanders.find((entry) => entry.id === commanderId);
-  return !!commander && (commander.controller || commander.factionId === null);
+  return !!commander && (commander.controller || commander.inCascade);
+}
+
+function currentCohortCap() {
+  return clamp(state.cohortCap, 3, MAX_COMMANDERS);
+}
+
+function progressionCap() {
+  const legacyTier = Math.floor(state.legacy / 14);
+  const reputationTier = Math.floor(state.reputation / 30);
+  const heirTier = Math.floor((state.heir - 1) / 2);
+  return clamp(3 + legacyTier + reputationTier + heirTier, 3, MAX_COMMANDERS);
 }
 
 function getController() {
@@ -1175,14 +1240,24 @@ function freshState(): SaveData {
     spawnVillage('saint-vey', 'Saint Vey', 10, 11, 'veil-commons', prng)
   ];
   const commanders: Commander[] = [
-    spawnCommander(prng, { id: 'controller', name: 'Controller', class: 'Tactician', personality: 'steady', controller: true, factionId: null, x: 2, y: 10 })
+    spawnCommander(prng, {
+      id: 'controller',
+      name: 'Controller',
+      class: 'Tactician',
+      personality: 'steady',
+      controller: true,
+      inCascade: true,
+      factionId: null,
+      x: 2,
+      y: 10
+    })
   ];
-  const presets: Array<{ name: string; class: CommanderClass; personality: Personality; factionId: string | null }> = [
+  const presets: Array<{ name: string; class: CommanderClass; personality: Personality; factionId: string | null; inCascade?: boolean }> = [
     { name: 'Marshal Aya', class: 'Vanguard', personality: 'reckless', factionId: 'amber-throne' },
     { name: 'Scribe Tern', class: 'Broker', personality: 'careful', factionId: 'river-league' },
     { name: 'Warden Cinder', class: 'Warden', personality: 'steady', factionId: 'veil-commons' },
-    { name: 'Lark Fen', class: 'Ranger', personality: 'empathetic', factionId: null },
-    { name: 'Edda Moor', class: 'Arcanist', personality: 'proud', factionId: null },
+    { name: 'Lark Fen', class: 'Ranger', personality: 'empathetic', factionId: null, inCascade: true },
+    { name: 'Edda Moor', class: 'Arcanist', personality: 'proud', factionId: null, inCascade: true },
     { name: 'Galen Pike', class: 'Tactician', personality: 'cold', factionId: 'amber-throne' },
     { name: 'Iris North', class: 'Broker', personality: 'careful', factionId: 'river-league' },
     { name: 'Vale Drum', class: 'Vanguard', personality: 'reckless', factionId: null }
@@ -1195,6 +1270,7 @@ function freshState(): SaveData {
       class: preset.class,
       personality: preset.personality,
       controller: false,
+      inCascade: !!preset.inCascade,
       factionId: preset.factionId,
       x: village.x,
       y: village.y
@@ -1209,6 +1285,7 @@ function freshState(): SaveData {
       class: randomClass(prng),
       personality: randomPersonality(prng),
       controller: false,
+      inCascade: false,
       factionId: prng.next() < 0.6 ? factions[prng.nextInt(0, factions.length - 1)].id : null,
       x,
       y
@@ -1224,6 +1301,7 @@ function freshState(): SaveData {
     grain: 12,
     timber: 8,
     relics: 0,
+    cohortCap: 3,
     controllerId: 'controller',
     location: { x: 2, y: 10 },
     factions,
@@ -1250,7 +1328,17 @@ function spawnVillage(id: string, name: string, x: number, y: number, factionId:
 
 function spawnCommander(
   prng: PRNG,
-  init: { id: string; name: string; class: CommanderClass; personality: Personality; controller: boolean; factionId: string | null; x: number; y: number }
+  init: {
+    id: string;
+    name: string;
+    class: CommanderClass;
+    personality: Personality;
+    controller: boolean;
+    inCascade: boolean;
+    factionId: string | null;
+    x: number;
+    y: number;
+  }
 ): Commander {
   const abilityPool: Ability[] = ['Brace', 'Ambush', 'Volley', 'Ward', 'Bargain', 'Rally'];
   const perkPool: Perk[] = ['IronDiscipline', 'Quartermaster', 'Diplomat', 'Populist', 'Firebrand', 'Caretaker'];
@@ -1291,7 +1379,8 @@ function spawnCommander(
       armor: 'Bronze',
       trinket: prng.next() < 0.4 ? 'Silk' : 'None'
     },
-    controller: init.controller
+    controller: init.controller,
+    inCascade: init.inCascade || init.controller
   };
 }
 
@@ -1320,10 +1409,17 @@ function loadState(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return freshState();
-    const parsed = JSON.parse(raw) as SaveData;
+    const parsed = JSON.parse(raw) as Partial<SaveData> & { commanders?: Array<Partial<Commander>> };
     const merged = { ...freshState(), ...parsed } as SaveData;
     // Keep newly generated entities if schema changes
     if (!Array.isArray(parsed.commanders) || parsed.commanders.length === 0) return freshState();
+    merged.commanders = merged.commanders.map((commander) => ({
+      ...commander,
+      inCascade: typeof commander.inCascade === 'boolean' ? commander.inCascade : commander.controller || commander.factionId === null
+    }));
+    const inCascadeCount = merged.commanders.filter((commander) => commander.controller || commander.inCascade).length;
+    merged.cohortCap = clamp(typeof merged.cohortCap === 'number' ? merged.cohortCap : 3, 3, MAX_COMMANDERS);
+    if (inCascadeCount > merged.cohortCap) merged.cohortCap = Math.min(MAX_COMMANDERS, inCascadeCount);
     return merged;
   } catch {
     localStorage.removeItem(SAVE_KEY);

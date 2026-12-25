@@ -4,6 +4,9 @@ A playable **command-cascade roguelite** focused on a controller commander,
 faction politics, seasonal order resolution, morale/approval-driven disobedience,
 and up to 16 malleable commanders in one persistent seed.
 
+The roguelite hook is a **small-start cohort**: you begin with a tight party,
+then unlock larger cohort caps through legacy/reputation growth and heir cycles.
+
 ## Assets
 
 Place incoming game assets under `public/assets/` for direct browser use. The
@@ -39,6 +42,7 @@ Click a passable tile or use WASD/arrow keys to move.
 - Click commanders to issue orders (`hold`, `patrol`, `raid`, `trade`, `inspire`) and cycle gear.
 - Use **Run season** to resolve all commander directives and faction shifts.
 - Use **Rest one year** to age forward and build legacy continuity.
+- On mobile, use the bottom HUD tabs (**Party/Life/Politics/Log**) and quick actions.
 
 Progress is saved automatically in browser storage.
 

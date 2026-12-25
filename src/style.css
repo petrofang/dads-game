@@ -410,9 +410,20 @@ button:focus-visible {
 .death-card { text-align: center; }
 .death-actions { margin-top: 18px; }
 
-@media (max-width: 1200px) {
-  .commander-card { width: 320px; left: 246px; }
-  .faction-card, .log-card { width: 260px; }
+.mobile-hud { display: none; }
+
+@media (max-width: 1260px) {
+  .commander-card {
+    left: 246px;
+    width: 330px;
+  }
+  .faction-card,
+  .log-card {
+    width: 258px;
+  }
+  .context-card {
+    width: min(460px, 42vw);
+  }
 }
 
 @media (max-width: 980px) {
@@ -437,25 +448,166 @@ button:focus-visible {
   .context-card { left: 14px; right: 14px; transform: none; width: auto; }
 }
 
-@media (max-width: 740px) {
-  .brand > span { display: none; }
-  .brand h1 { font-size: 26px; }
-  .topbar nav button { padding: 7px; font-size: 8px; }
-  .life-card {
-    width: 145px;
-    padding: 8px;
+@media (max-width: 860px) {
+  .topbar {
+    gap: 10px;
+    padding: 10px;
+    z-index: 28;
   }
+
+  .brand > span { display: none; }
+  .brand h1 { font-size: clamp(20px, 5vw, 26px); }
+  .topbar nav button {
+    padding: 6px 8px;
+    font-size: 9px;
+  }
+
+  .panel {
+    display: none;
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 118px;
+    top: auto;
+    width: auto;
+    max-height: min(54vh, 430px);
+    z-index: 26;
+    overflow: auto;
+  }
+
+  .shell[data-mobile-panel="life"] .life-card,
+  .shell[data-mobile-panel="commanders"] .commander-card,
+  .shell[data-mobile-panel="politics"] .faction-card,
+  .shell[data-mobile-panel="log"] .log-card {
+    display: block;
+  }
+
+  .life-card {
+    padding: 10px;
+  }
+
   .resources {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .commander-card {
+    grid-template-rows: auto auto 1fr auto;
+    padding: 10px;
+  }
+
+  .commander-list {
+    max-height: 170px;
+  }
+
+  .faction-card {
+    padding: 10px;
+  }
+
+  .log-card {
+    min-height: 120px;
+    max-height: min(54vh, 430px);
+  }
+
+  #log {
+    max-height: none;
+  }
+
+  .context-card {
+    left: 10px;
+    right: 10px;
+    transform: none;
+    width: auto;
+    bottom: 194px;
+    z-index: 24;
+    padding: 10px 12px;
+    min-height: 72px;
+  }
+
+  .context-card h2 {
+    font-size: 16px;
+  }
+
+  .context-card p {
+    font-size: 10px;
+  }
+
+  .mobile-hud {
+    display: grid;
+    gap: 8px;
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 30;
+    padding: 10px;
+    border: 1px solid #6f888280;
+    background: linear-gradient(180deg, rgba(6, 12, 20, 0.96), rgba(8, 14, 23, 0.92));
+    box-shadow: 0 14px 30px #000b;
+    backdrop-filter: blur(7px);
+  }
+
+  .mobile-tabs,
+  .mobile-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .mobile-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .mobile-tab {
+    padding: 8px 6px;
+    font-size: 10px;
+    color: #a7bdb7;
+  }
+
+  .mobile-tab.active {
+    border-color: #9ad7cb;
+    color: #e9f4f1;
+    background: rgba(25, 50, 48, 0.92);
+  }
+
+  .mobile-actions button {
+    padding: 9px 8px;
+    font-size: 10px;
+  }
+
+  .modal article {
+    width: min(640px, calc(100vw - 20px));
+    padding: clamp(16px, 4vw, 30px);
+  }
+
+  .modal h2 {
+    font-size: clamp(24px, 8vw, 42px);
+  }
+
+  #modalChoices button {
+    flex-direction: column;
+    align-items: flex-start;
     gap: 4px;
   }
-  .commander-card {
-    left: 165px;
-    bottom: 245px;
+}
+
+@media (max-width: 460px) {
+  .mobile-hud {
+    padding: 8px;
   }
-  .faction-card {
-    left: 165px;
-    bottom: 128px;
+
+  .mobile-tabs,
+  .mobile-actions {
+    gap: 5px;
   }
-  .context-card { bottom: 14px; }
+
+  .mobile-tab,
+  .mobile-actions button {
+    font-size: 9px;
+    padding: 8px 6px;
+  }
+
+  .context-card {
+    bottom: 182px;
+  }
 }
