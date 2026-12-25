@@ -4,8 +4,9 @@ A playable **command-cascade roguelite** focused on a controller commander,
 faction politics, seasonal order resolution, morale/approval-driven disobedience,
 and up to 16 malleable commanders in one persistent seed.
 
-The roguelite hook is a **small-start cohort**: you begin with a tight party,
-then unlock larger cohort caps through legacy/reputation growth and heir cycles.
+The roguelite hook is a **solo start**: first run opens with only the controller.
+You unlock additional retainer slots by building clout (legacy, reputation, exploration)
+and through heir cycles.
 
 ## Assets
 

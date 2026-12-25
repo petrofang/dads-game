@@ -57,6 +57,15 @@ interface Commander {
   equipment: Record<'weapon' | 'armor' | 'trinket', GearItem>;
   controller: boolean;
   inCascade: boolean;
+  age: number;
+}
+
+interface HeirChild {
+  id: string;
+  name: string;
+  age: number;
+  personality: Personality;
+  potential: { command: number; tactic: number; diplomacy: number; grit: number; cunning: number };
 }
 
 interface SaveData {
@@ -71,10 +80,14 @@ interface SaveData {
   relics: number;
   cohortCap: number;
   controllerId: string;
+  designatedHeirId: string | null;
+  designatedHeirType: 'retainer' | 'child' | null;
+  capNotified: number;
   location: { x: number; y: number };
   factions: Faction[];
   villages: Village[];
   commanders: Commander[];
+  children: HeirChild[];
   discovered: string[];
   alive: boolean;
   log: string[];
@@ -135,12 +148,14 @@ shell.innerHTML = `
     <div class="life-row"><span>Legacy</span><b id="legacy"></b></div>
     <div class="life-row"><span>Reputation</span><b id="reputation"></b></div>
     <div class="life-row"><span>Cohort cap</span><b id="cohortCap"></b></div>
+    <div class="life-row"><span>Designated heir</span><b id="heirPlan"></b></div>
     <div class="life-track"><i id="lifeBar"></i></div>
     <div class="resources">
       <div><span>Grain</span><b id="grain"></b></div>
       <div><span>Timber</span><b id="timber"></b></div>
       <div><span>Relics</span><b id="relics"></b></div>
     </div>
+    <button id="chooseHeir">Choose heir</button>
     <button id="rest" class="primary">Rest one year</button>
   </aside>
 
@@ -259,6 +274,7 @@ function bindUi() {
     updateUi();
   };
   q<HTMLButtonElement>('#rest').onclick = restYear;
+  q<HTMLButtonElement>('#chooseHeir').onclick = chooseHeir;
   q<HTMLButtonElement>('#runSeason').onclick = runSeason;
   q<HTMLButtonElement>('#approach').onclick = approachLocation;
   q<HTMLButtonElement>('#mobileRest').onclick = restYear;
@@ -375,12 +391,20 @@ function onDiscover(tile: Tile) {
   }
   state.reputation += 1;
   state.legacy += 0.8;
+  maybeExpandCohortCap();
 }
 
 function restYear() {
   if (eventOpen || !state.alive) return;
   state.year += 1;
   state.age += 1;
+  state.commanders.forEach((commander) => {
+    if (commander.controller || commander.inCascade) commander.age += 1;
+  });
+  state.children.forEach((child) => {
+    child.age += 1;
+  });
+  state.children = state.children.filter((child) => child.age < 62);
   state.grain = Math.max(0, state.grain - Math.max(1, Math.floor(controlled().length / 4)));
   if (state.grain === 0) {
     state.reputation = Math.max(0, state.reputation - 3);
@@ -399,6 +423,9 @@ function restYear() {
   if (state.age >= 70 || roll < illnessChance) {
     killController(state.age >= 70 ? 'A full life ends.' : 'Illness took the controller.');
   } else {
+    if (!state.designatedHeirId && state.age >= 50) {
+      addLog('Your court urges you to designate an heir.');
+    }
     addLog(`Year ${state.year}: the command survives.`);
   }
   updateUi();
@@ -419,6 +446,7 @@ function runSeason() {
   applyFactionDrift(prng);
   state.legacy += roster.length * 0.6;
   state.reputation = clamp(state.reputation, 0, 200);
+  maybeExpandCohortCap();
   addLog(`Season resolved: ${roster.length} commander directives processed.`);
   updateUi();
   save();
@@ -597,7 +625,7 @@ function openVillageMoment(village: Village) {
 function openRecruitMoment(commander: Commander) {
   const cap = currentCohortCap();
   if (controlled().length >= cap) {
-    addLog(`Cohort cap reached (${cap}). Build legacy or raise another heir to expand.`);
+    addLog(`Cohort cap reached (${cap}). Gain clout (legacy/reputation/exploration) to unlock another slot.`);
     return;
   }
   const chance = recruitmentChance(commander, 0);
@@ -684,6 +712,150 @@ function revealRoamers() {
   }
 }
 
+function chooseHeir() {
+  if (eventOpen || !state.alive) return;
+  const retainers = controlled()
+    .filter((commander) => !commander.controller && commander.age <= 60)
+    .sort((a, b) => b.stats.command + b.stats.tactic - (a.stats.command + a.stats.tactic));
+  const children = state.children.filter((child) => child.age >= 14);
+  if (retainers.length === 0 && children.length === 0) {
+    addLog('No valid heirs yet. Keep the line alive a few more years.');
+    return;
+  }
+  const options: { label: string; detail: string; run: () => void }[] = [];
+  retainers.slice(0, 5).forEach((retainer) => {
+    options.push({
+      label: `Retainer: ${retainer.name}`,
+      detail: `Age ${retainer.age} · ${retainer.class} · Command ${retainer.stats.command}`,
+      run: () => {
+        state.designatedHeirId = retainer.id;
+        state.designatedHeirType = 'retainer';
+        addLog(`${retainer.name} is now designated heir.`);
+      }
+    });
+  });
+  children.slice(0, 5).forEach((child) => {
+    options.push({
+      label: `Child: ${child.name}`,
+      detail: `Age ${child.age} · ${child.personality} · Potential ${Math.floor((child.potential.command + child.potential.tactic) / 2)}`,
+      run: () => {
+        state.designatedHeirId = child.id;
+        state.designatedHeirType = 'child';
+        addLog(`${child.name} is now designated heir.`);
+      }
+    });
+  });
+  options.push({
+    label: 'Clear heir plan',
+    detail: 'Return to automatic succession',
+    run: () => {
+      state.designatedHeirId = null;
+      state.designatedHeirType = null;
+      addLog('Heir designation cleared.');
+    }
+  });
+  openModal('Choose heir', 'Set succession before death. Retainers keep battlefield continuity; children inherit blended bloodline stats.', options);
+}
+
+function heirPlanLabel() {
+  if (!state.designatedHeirId || !state.designatedHeirType) return 'None';
+  if (state.designatedHeirType === 'retainer') {
+    return state.commanders.find((commander) => commander.id === state.designatedHeirId)?.name ?? 'Unknown';
+  }
+  return state.children.find((child) => child.id === state.designatedHeirId)?.name ?? 'Unknown';
+}
+
+function ensureHeirPlan() {
+  if (state.designatedHeirId && state.designatedHeirType) return;
+  const fallbackRetainer = controlled()
+    .filter((commander) => !commander.controller && commander.age <= 62)
+    .sort((a, b) => b.stats.command + b.stats.tactic - (a.stats.command + a.stats.tactic))[0];
+  if (fallbackRetainer) {
+    state.designatedHeirId = fallbackRetainer.id;
+    state.designatedHeirType = 'retainer';
+    addLog(`Succession defaulted to ${fallbackRetainer.name}.`);
+    return;
+  }
+  const fallbackChild = state.children.filter((child) => child.age >= 14).sort((a, b) => b.age - a.age)[0];
+  if (fallbackChild) {
+    state.designatedHeirId = fallbackChild.id;
+    state.designatedHeirType = 'child';
+    addLog(`Succession defaulted to child ${fallbackChild.name}.`);
+  }
+}
+
+function resolveHeir(fallen: Commander) {
+  const oldControllerId = fallen.id;
+  fallen.controller = false;
+  fallen.inCascade = false;
+  fallen.approval = clamp(fallen.approval - 20, 0, 100);
+  const planType = state.designatedHeirType;
+  const planId = state.designatedHeirId;
+  if (planType === 'retainer' && planId) {
+    const retainer = state.commanders.find((commander) => commander.id === planId && commander.id !== oldControllerId);
+    if (retainer) {
+      retainer.controller = true;
+      retainer.inCascade = true;
+      retainer.factionId = null;
+      retainer.approval = clamp(retainer.approval + 15, 0, 100);
+      retainer.morale = clamp(retainer.morale + 10, 0, 100);
+      retainer.stats.command = clamp(retainer.stats.command + Math.floor(state.legacy / 25), 20, 100);
+      state.controllerId = retainer.id;
+      state.selectedCommanderId = retainer.id;
+      return { controller: retainer, startAge: Math.max(18, Math.min(60, retainer.age)) };
+    }
+  }
+  if (planType === 'child' && planId) {
+    const childIndex = state.children.findIndex((child) => child.id === planId);
+    if (childIndex >= 0) {
+      const child = state.children[childIndex];
+      state.children.splice(childIndex, 1);
+      const prng = new PRNG(state.seed + state.year * 137 + state.heir * 67);
+      const childCommander = spawnCommander(prng, {
+        id: `heir-${state.heir + 1}`,
+        name: child.name,
+        class: randomClass(prng),
+        personality: child.personality,
+        controller: true,
+        inCascade: true,
+        factionId: null,
+        x: state.location.x,
+        y: state.location.y
+      });
+      childCommander.stats = {
+        command: clamp(Math.round((fallen.stats.command * 0.45 + child.potential.command * 0.55)), 25, 100),
+        tactic: clamp(Math.round((fallen.stats.tactic * 0.45 + child.potential.tactic * 0.55)), 25, 100),
+        diplomacy: clamp(Math.round((fallen.stats.diplomacy * 0.4 + child.potential.diplomacy * 0.6)), 25, 100),
+        grit: clamp(Math.round((fallen.stats.grit * 0.4 + child.potential.grit * 0.6)), 25, 100),
+        cunning: clamp(Math.round((fallen.stats.cunning * 0.4 + child.potential.cunning * 0.6)), 25, 100)
+      };
+      childCommander.approval = 78;
+      childCommander.morale = 75;
+      childCommander.pawns = clamp(24 + Math.floor(state.legacy / 3), 24, 80);
+      childCommander.age = Math.max(18, child.age);
+      state.commanders.push(childCommander);
+      state.controllerId = childCommander.id;
+      state.selectedCommanderId = childCommander.id;
+      return { controller: childCommander, startAge: childCommander.age };
+    }
+  }
+  const fallback = spawnCommander(new PRNG(state.seed + state.heir * 389), {
+    id: `heir-${state.heir + 1}-fallback`,
+    name: proceduralName(new PRNG(state.seed + state.heir * 997)),
+    class: 'Tactician',
+    personality: 'steady',
+    controller: true,
+    inCascade: true,
+    factionId: null,
+    x: state.location.x,
+    y: state.location.y
+  });
+  state.commanders.push(fallback);
+  state.controllerId = fallback.id;
+  state.selectedCommanderId = fallback.id;
+  return { controller: fallback, startAge: 18 };
+}
+
 function openModal(title: string, copy: string, choices: { label: string; detail: string; run: () => void }[]) {
   eventOpen = true;
   q('#modal').hidden = false;
@@ -710,6 +882,7 @@ function closeModal() {
 }
 
 function killController(reason: string) {
+  ensureHeirPlan();
   state.alive = false;
   state.legacy += Math.floor(state.reputation / 2);
   q('#death').hidden = false;
@@ -720,12 +893,16 @@ function killController(reason: string) {
 }
 
 function spawnHeir() {
+  const fallen = getController();
+  ensureHeirPlan();
+  const inherited = resolveHeir(fallen);
   state.heir += 1;
-  state.age = 18;
+  state.age = inherited.startAge;
   state.year += 1;
   state.alive = true;
   state.location = { x: 2, y: 10 };
-  getController().location = { ...state.location };
+  inherited.controller.location = { ...state.location };
+  inherited.controller.age = inherited.startAge;
   state.grain = Math.max(5, Math.floor(state.grain * 0.7));
   state.timber = Math.max(3, Math.floor(state.timber * 0.7));
   state.reputation = Math.max(8, Math.floor(state.reputation * 0.8));
@@ -738,17 +915,22 @@ function spawnHeir() {
   if (newCap > state.cohortCap) {
     state.cohortCap = newCap;
     addLog(`Your family name carries farther: cohort cap increased to ${state.cohortCap}.`);
+    state.capNotified = state.cohortCap;
   }
+  state.designatedHeirId = null;
+  state.designatedHeirType = null;
+  if (state.children.length < 4) state.children.push(spawnChild(new PRNG(state.seed + state.year * 131), state.heir));
   q('#death').hidden = true;
   eventOpen = false;
   path = [];
-  addLog(`Heir ${state.heir} took command of the same cascade.`);
+  addLog(`Heir ${state.heir} took command: ${inherited.controller.name}.`);
   revealAround(state.location.x, state.location.y);
   updateUi();
   save();
 }
 
 function updateUi() {
+  maybeExpandCohortCap();
   q('#seed').textContent = String(state.seed);
   q('#heir').textContent = String(state.heir);
   q('#age').textContent = `${state.age} / 70`;
@@ -756,6 +938,7 @@ function updateUi() {
   q('#legacy').textContent = String(Math.floor(state.legacy));
   q('#reputation').textContent = String(Math.floor(state.reputation));
   q('#cohortCap').textContent = String(currentCohortCap());
+  q('#heirPlan').textContent = heirPlanLabel();
   q('#grain').textContent = String(state.grain);
   q('#timber').textContent = String(state.timber);
   q('#relics').textContent = String(state.relics);
@@ -777,7 +960,7 @@ function renderCommanders() {
     row.style.borderColor = `${classPalette[commander.class]}88`;
     row.innerHTML = `
       <span class="name">${commander.name}${commander.controller ? ' ★' : ''}</span>
-      <span class="meta">${commander.class} · ${commander.pawns} pawns · A${Math.floor(commander.approval)} / M${Math.floor(commander.morale)}</span>
+      <span class="meta">Age ${commander.age} · ${commander.class} · ${commander.pawns} pawns · A${Math.floor(commander.approval)} / M${Math.floor(commander.morale)}</span>
     `;
     row.onclick = () => {
       state.selectedCommanderId = commander.id;
@@ -797,7 +980,7 @@ function renderCommanderDetail(commander: Commander) {
   title.textContent = commander.name;
   const sub = document.createElement('p');
   sub.className = 'detail-meta';
-  sub.textContent = `${commander.class} · ${commander.personality} · ${commander.traits.join(', ')}`;
+  sub.textContent = `Age ${commander.age} · ${commander.class} · ${commander.personality} · ${commander.traits.join(', ')}`;
   const stat = document.createElement('p');
   stat.className = 'detail-meta';
   stat.textContent = `Approval ${Math.floor(commander.approval)} · Morale ${Math.floor(commander.morale)} · Pawns ${commander.pawns}`;
@@ -873,7 +1056,10 @@ function renderContext() {
   if (recruit) {
     q('#placeTag').textContent = 'ROAMING COMMANDER';
     q('#placeTitle').textContent = recruit.name;
-    q('#placeCopy').textContent = `${recruit.class} · ${recruit.personality} · Press E to recruit (${controlled().length}/${currentCohortCap()} slots)`;
+    const full = controlled().length >= currentCohortCap();
+    q('#placeCopy').textContent = full
+      ? `${recruit.class} · ${recruit.personality} · Roster full (${controlled().length}/${currentCohortCap()})`
+      : `${recruit.class} · ${recruit.personality} · Press E to recruit (${controlled().length}/${currentCohortCap()} slots)`;
     return;
   }
   const tile = world.tiles[state.location.y][state.location.x];
@@ -1168,14 +1354,26 @@ function isControlled(commanderId: string) {
 }
 
 function currentCohortCap() {
-  return clamp(state.cohortCap, 3, MAX_COMMANDERS);
+  return clamp(state.cohortCap, 1, MAX_COMMANDERS);
 }
 
 function progressionCap() {
   const legacyTier = Math.floor(state.legacy / 14);
-  const reputationTier = Math.floor(state.reputation / 30);
+  const reputationTier = Math.floor(state.reputation / 25);
+  const discoveryTier = Math.floor(state.discovered.length / 16);
   const heirTier = Math.floor((state.heir - 1) / 2);
-  return clamp(3 + legacyTier + reputationTier + heirTier, 3, MAX_COMMANDERS);
+  return clamp(1 + legacyTier + reputationTier + discoveryTier + heirTier, 1, MAX_COMMANDERS);
+}
+
+function maybeExpandCohortCap() {
+  const next = progressionCap();
+  if (next > state.cohortCap) {
+    state.cohortCap = next;
+    if (state.capNotified < next) {
+      state.capNotified = next;
+      addLog(`Your clout grew. Cohort cap is now ${next}.`);
+    }
+  }
 }
 
 function getController() {
@@ -1256,8 +1454,8 @@ function freshState(): SaveData {
     { name: 'Marshal Aya', class: 'Vanguard', personality: 'reckless', factionId: 'amber-throne' },
     { name: 'Scribe Tern', class: 'Broker', personality: 'careful', factionId: 'river-league' },
     { name: 'Warden Cinder', class: 'Warden', personality: 'steady', factionId: 'veil-commons' },
-    { name: 'Lark Fen', class: 'Ranger', personality: 'empathetic', factionId: null, inCascade: true },
-    { name: 'Edda Moor', class: 'Arcanist', personality: 'proud', factionId: null, inCascade: true },
+    { name: 'Lark Fen', class: 'Ranger', personality: 'empathetic', factionId: null, inCascade: false },
+    { name: 'Edda Moor', class: 'Arcanist', personality: 'proud', factionId: null, inCascade: false },
     { name: 'Galen Pike', class: 'Tactician', personality: 'cold', factionId: 'amber-throne' },
     { name: 'Iris North', class: 'Broker', personality: 'careful', factionId: 'river-league' },
     { name: 'Vale Drum', class: 'Vanguard', personality: 'reckless', factionId: null }
@@ -1291,6 +1489,7 @@ function freshState(): SaveData {
       y
     }));
   }
+  const children: HeirChild[] = [spawnChild(prng, 1), spawnChild(prng, 2), spawnChild(prng, 3)];
   return {
     seed,
     year: 1,
@@ -1301,15 +1500,19 @@ function freshState(): SaveData {
     grain: 12,
     timber: 8,
     relics: 0,
-    cohortCap: 3,
+    cohortCap: 1,
     controllerId: 'controller',
+    designatedHeirId: null,
+    designatedHeirType: null,
+    capNotified: 1,
     location: { x: 2, y: 10 },
     factions,
     villages,
     commanders,
+    children,
     discovered: [],
     alive: true,
-    log: ['Y1 · Controller takes command of a fragile cascade.'],
+    log: ['Y1 · You begin alone. Build clout to unlock retainer slots.'],
     selectedCommanderId: 'controller'
   };
 }
@@ -1380,7 +1583,24 @@ function spawnCommander(
       trinket: prng.next() < 0.4 ? 'Silk' : 'None'
     },
     controller: init.controller,
-    inCascade: init.inCascade || init.controller
+    inCascade: init.inCascade || init.controller,
+    age: init.controller ? 18 : prng.nextInt(21, 58)
+  };
+}
+
+function spawnChild(prng: PRNG, lineage: number): HeirChild {
+  return {
+    id: `child-${lineage}-${prng.nextInt(100, 999)}`,
+    name: proceduralName(prng),
+    age: prng.nextInt(10, 17),
+    personality: randomPersonality(prng),
+    potential: {
+      command: prng.nextInt(30, 90),
+      tactic: prng.nextInt(30, 90),
+      diplomacy: prng.nextInt(30, 90),
+      grit: prng.nextInt(30, 90),
+      cunning: prng.nextInt(30, 90)
+    }
   };
 }
 
@@ -1415,11 +1635,16 @@ function loadState(): SaveData {
     if (!Array.isArray(parsed.commanders) || parsed.commanders.length === 0) return freshState();
     merged.commanders = merged.commanders.map((commander) => ({
       ...commander,
-      inCascade: typeof commander.inCascade === 'boolean' ? commander.inCascade : commander.controller || commander.factionId === null
+      inCascade: typeof commander.inCascade === 'boolean' ? commander.inCascade : commander.controller || commander.factionId === null,
+      age: typeof commander.age === 'number' ? commander.age : commander.controller ? merged.age : 32
     }));
+    if (!Array.isArray(merged.children)) merged.children = [];
     const inCascadeCount = merged.commanders.filter((commander) => commander.controller || commander.inCascade).length;
-    merged.cohortCap = clamp(typeof merged.cohortCap === 'number' ? merged.cohortCap : 3, 3, MAX_COMMANDERS);
+    merged.cohortCap = clamp(typeof merged.cohortCap === 'number' ? merged.cohortCap : 1, 1, MAX_COMMANDERS);
     if (inCascadeCount > merged.cohortCap) merged.cohortCap = Math.min(MAX_COMMANDERS, inCascadeCount);
+    merged.capNotified = typeof merged.capNotified === 'number' ? merged.capNotified : merged.cohortCap;
+    if (typeof merged.designatedHeirId !== 'string') merged.designatedHeirId = null;
+    if (merged.designatedHeirType !== 'retainer' && merged.designatedHeirType !== 'child') merged.designatedHeirType = null;
     return merged;
   } catch {
     localStorage.removeItem(SAVE_KEY);
