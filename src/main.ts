@@ -95,6 +95,7 @@ interface SaveData {
   log: string[];
   selectedCommanderId: string | null;
   firstTime?: boolean;
+  unlockedFeatures: { politics: boolean; arcana: boolean; legacy_pool: boolean };
 }
 
 interface CombatState {
@@ -367,6 +368,7 @@ function frame(now: number) {
   previous = now;
   pulse += dt;
   stepCombat(dt);
+  checkFeatureUnlocks();
   if (!eventOpen && state.alive) {
     keyboardMove(dt);
     moveTowardTarget(dt);
@@ -1254,6 +1256,16 @@ function updateUi() {
   q('#lifeBar').style.width = `${Math.max(0, Math.min(100, ((state.age - 18) / 52) * 100))}%`;
   q('#commanderCount').textContent = `${controlled().length} / ${currentCohortCap()}`;
 
+  // Update panel visibility based on feature unlocks
+  const politicsButton = q<HTMLButtonElement>('#tab-politics');
+  if (state.unlockedFeatures.politics) {
+    politicsButton.disabled = false;
+    politicsButton.title = 'Politics';
+  } else {
+    politicsButton.disabled = true;
+    politicsButton.title = 'Politics (unlock at age 10)';
+  }
+
   renderCommanders();
   renderFactions();
   renderLog();
@@ -1751,6 +1763,26 @@ function createWorld(seed: number, villages: Village[], factions: Faction[]) {
   return { tiles };
 }
 
+function checkFeatureUnlocks() {
+  // Politics: Unlock after age 10 (understand cascade + faction interactions)
+  if (!state.unlockedFeatures.politics && state.age >= 10) {
+    state.unlockedFeatures.politics = true;
+    state.log.push(`Y${state.year} · Politics unlocked! Manage faction relations and influence from the Politics tab.`);
+  }
+  
+  // Legacy Pool (previous life items): Unlock after first heir turn
+  if (!state.unlockedFeatures.legacy_pool && state.heir >= 2) {
+    state.unlockedFeatures.legacy_pool = true;
+    state.log.push(`Y${state.year} · You can now inherit relics and equipment from previous lives!`);
+  }
+  
+  // Arcana/spellcasting: Unlock when first combat is encountered
+  if (!state.unlockedFeatures.arcana && state.year > 2) {
+    state.unlockedFeatures.arcana = true;
+    state.log.push(`Y${state.year} · Combat spellcasting available. Swipe geometric shapes on the battle pad.`);
+  }
+}
+
 function showOnboarding() {
   const modal = q<HTMLElement>('#modal');
   const title = q<HTMLElement>('#modalTitle');
@@ -1871,7 +1903,8 @@ function freshState(): SaveData {
     alive: true,
     log: ['Y1 · You begin alone. Build clout to unlock retainer slots.'],
     selectedCommanderId: 'controller',
-    firstTime: true
+    firstTime: true,
+    unlockedFeatures: { politics: false, arcana: false, legacy_pool: false }
   };
 }
 
