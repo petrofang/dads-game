@@ -4,6 +4,8 @@ A playable **command-cascade roguelite** focused on a controller commander,
 faction politics, seasonal order resolution, morale/approval-driven disobedience,
 and up to 16 malleable commanders in one persistent seed.
 
+**Now optimized for mobile platforms** with touch gestures, responsive layouts, and an always-visible game board.
+
 The overland now uses a **much larger world** with smooth camera-follow traversal:
 you run continuously across the map instead of hopping one rigid square at a time.
 

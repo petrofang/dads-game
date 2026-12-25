@@ -134,132 +134,148 @@ if (!app) throw new Error('Missing app root');
 
 const shell = document.createElement('main');
 shell.className = 'shell';
+
+// Game board canvas - always visible and primary
 const canvas = document.createElement('canvas');
-canvas.width = 1900;
-canvas.height = 1080;
-canvas.className = 'world';
+canvas.width = 1440;
+canvas.height = 900;
+canvas.className = 'game-board';
 const ctx = canvas.getContext('2d') ?? (() => {
   throw new Error('Missing canvas context');
 })();
 
-shell.innerHTML = `
-  <header class="topbar">
-    <div class="brand">
-      <span>COMMAND CASCADE ROGUELITE</span>
-      <h1>Ember Atlas</h1>
-    </div>
-    <div class="seed">Seed <strong id="seed"></strong></div>
-    <nav>
-      <button id="sound">Sound</button>
-      <button id="full">Fullscreen</button>
-      <button id="reset">New seed</button>
-    </nav>
-  </header>
-
-  <aside class="life-card panel" data-panel="life">
-    <h2>Controller life</h2>
-    <div class="life-row"><span>Heir</span><b id="heir"></b></div>
-    <div class="life-row"><span>Age</span><b id="age"></b></div>
-    <div class="life-row"><span>Year</span><b id="year"></b></div>
-    <div class="life-row"><span>Legacy</span><b id="legacy"></b></div>
-    <div class="life-row"><span>Reputation</span><b id="reputation"></b></div>
-    <div class="life-row"><span>Cohort cap</span><b id="cohortCap"></b></div>
-    <div class="life-row"><span>Designated heir</span><b id="heirPlan"></b></div>
-    <div class="life-track"><i id="lifeBar"></i></div>
-    <div class="resources">
-      <div><span>Grain</span><b id="grain"></b></div>
-      <div><span>Timber</span><b id="timber"></b></div>
-      <div><span>Relics</span><b id="relics"></b></div>
-    </div>
-    <button id="chooseHeir">Choose heir</button>
-    <button id="rest" class="primary">Rest one year</button>
-  </aside>
-
-  <aside class="commander-card panel" data-panel="commanders">
-    <div class="commander-head">
-      <h2>Commanders</h2>
-      <b id="commanderCount">1 / 16</b>
-    </div>
-    <div id="commanderList" class="commander-list"></div>
-    <section id="commanderDetail" class="commander-detail"></section>
-  </aside>
-
-  <aside class="faction-card panel" data-panel="politics">
-    <h2>Politics</h2>
-    <div id="factionList"></div>
-    <div class="season-actions">
-      <button id="runSeason" class="primary">Run season</button>
-      <button id="approach">Approach location</button>
-      <button id="skirmish">Skirmish</button>
-    </div>
-  </aside>
-
-  <section class="context-card">
-    <span id="placeTag">UNSETTLED ROAD</span>
-    <h2 id="placeTitle">Choose where to move</h2>
-    <p id="placeCopy">Click visible tiles or use WASD/arrow keys. Press E to approach notable targets.</p>
-  </section>
-
-  <aside class="log-card panel" data-panel="log">
-    <span>CAMPAIGN LOG</span>
-    <div id="log"></div>
-  </aside>
-
-  <section class="mobile-hud">
-    <div class="mobile-tabs">
-      <button class="mobile-tab active" data-panel-target="commanders">Party</button>
-      <button class="mobile-tab" data-panel-target="life">Life</button>
-      <button class="mobile-tab" data-panel-target="politics">Politics</button>
-      <button class="mobile-tab" data-panel-target="log">Log</button>
-    </div>
-    <div class="mobile-actions">
-      <button id="mobileApproach">Approach</button>
-      <button id="mobileSeason" class="primary">Season</button>
-      <button id="mobileSkirmish">Skirmish</button>
-      <button id="mobileRest">Rest</button>
-    </div>
-  </section>
-
-  <section id="modal" class="modal" hidden>
-    <article>
-      <span class="eyebrow">MOMENT</span>
-      <h2 id="modalTitle"></h2>
-      <p id="modalCopy"></p>
-      <div id="modalChoices"></div>
-    </article>
-  </section>
-
-  <section id="death" class="modal" hidden>
-    <article class="death-card">
-      <span class="eyebrow">THE CONTROLLER FALLS</span>
-      <h2 id="deathTitle"></h2>
-      <p id="deathCopy"></p>
-      <div class="death-actions">
-        <button id="newHeir" class="primary">Raise the next heir</button>
-      </div>
-    </article>
-  </section>
-
-  <section id="combat" class="modal combat-modal" hidden>
-    <article>
-      <span class="eyebrow">TACTICAL ENGAGEMENT</span>
-      <h2 id="combatTitle"></h2>
-      <p id="combatCopy"></p>
-      <div class="combat-bars">
-        <div><span>Controller</span><b id="combatPlayer"></b></div>
-        <div><span>Enemy</span><b id="combatEnemy"></b></div>
-      </div>
-      <canvas id="spellPad" width="640" height="280" aria-label="Spell casting pad"></canvas>
-      <p id="spellHint">Swipe shapes to cast: triangle (tetra), square (cube), pentagon (dodeca), loop (sphere). Tap pause for tactical control.</p>
-      <div class="combat-actions">
-        <button id="combatPause">Pause</button>
-        <button id="combatRetreat">Retreat</button>
-      </div>
-    </article>
-  </section>
+// HUD bar for panel toggles - bottom on mobile, top-right on desktop
+const hudBar = document.createElement('div');
+hudBar.className = 'hud-bar';
+hudBar.innerHTML = `
+  <button id="tab-life" class="tab-button" data-panel="life" aria-pressed="false">♥</button>
+  <button id="tab-party" class="tab-button" data-panel="party" aria-pressed="false">⚔</button>
+  <button id="tab-politics" class="tab-button" data-panel="politics" aria-pressed="false">👥</button>
+  <button id="tab-log" class="tab-button" data-panel="log" aria-pressed="false">📜</button>
 `;
 
-shell.append(canvas);
+// Panel: Life
+const lifePanel = document.createElement('aside');
+lifePanel.className = 'panel panel-life';
+lifePanel.setAttribute('data-panel', 'life');
+lifePanel.innerHTML = `
+  <h2>Life</h2>
+  <div class="panel-row"><span>Heir</span><b id="heir"></b></div>
+  <div class="panel-row"><span>Age</span><b id="age"></b></div>
+  <div class="panel-row"><span>Year</span><b id="year"></b></div>
+  <div class="panel-row"><span>Legacy</span><b id="legacy"></b></div>
+  <div class="panel-row"><span>Reputation</span><b id="reputation"></b></div>
+  <div class="panel-row"><span>Cohort cap</span><b id="cohortCap"></b></div>
+  <div class="panel-row"><span>Heir plan</span><b id="heirPlan"></b></div>
+  <div class="life-bar"><i id="lifeBar" style="--life-percent: 100%"></i></div>
+  <div class="panel-row"><span>Grain</span><b id="grain"></b></div>
+  <div class="panel-row"><span>Timber</span><b id="timber"></b></div>
+  <div class="panel-row"><span>Relics</span><b id="relics"></b></div>
+  <div class="panel-actions">
+    <button id="chooseHeir">Choose heir</button>
+    <button id="rest" class="primary">Rest one year</button>
+  </div>
+`;
+
+// Panel: Party  
+const partyPanel = document.createElement('aside');
+partyPanel.className = 'panel panel-party';
+partyPanel.setAttribute('data-panel', 'party');
+partyPanel.innerHTML = `
+  <h2>Party <b id="commanderCount">(1/16)</b></h2>
+  <div id="commanderList"></div>
+  <section id="commanderDetail"></section>
+`;
+
+// Panel: Politics
+const politicsPanel = document.createElement('aside');
+politicsPanel.className = 'panel panel-politics';
+politicsPanel.setAttribute('data-panel', 'politics');
+politicsPanel.innerHTML = `
+  <h2>Politics</h2>
+  <div id="factionList"></div>
+  <div class="panel-actions">
+    <button id="runSeason" class="primary">Run season</button>
+    <button id="approach">Approach</button>
+    <button id="skirmish">Skirmish</button>
+  </div>
+`;
+
+// Panel: Log
+const logPanel = document.createElement('aside');
+logPanel.className = 'panel panel-log';
+logPanel.setAttribute('data-panel', 'log');
+logPanel.innerHTML = `
+  <h2>Campaign Log</h2>
+  <div id="log"></div>
+`;
+
+// Assemble shell with game board first (it's primary)
+shell.appendChild(canvas);
+shell.appendChild(hudBar);
+shell.appendChild(lifePanel);
+shell.appendChild(partyPanel);
+shell.appendChild(politicsPanel);
+shell.appendChild(logPanel);
+
+// Create modal elements (hidden by default)
+const modalOverlay = document.createElement('section');
+modalOverlay.id = 'modal';
+modalOverlay.className = 'modal';
+modalOverlay.hidden = true;
+modalOverlay.innerHTML = `
+  <article>
+    <span class="eyebrow">MOMENT</span>
+    <h2 id="modalTitle"></h2>
+    <p id="modalCopy"></p>
+    <div id="modalChoices"></div>
+  </article>
+`;
+
+const deathOverlay = document.createElement('section');
+deathOverlay.id = 'death';
+deathOverlay.className = 'modal';
+deathOverlay.hidden = true;
+deathOverlay.innerHTML = `
+  <article class="death-card">
+    <span class="eyebrow">THE CONTROLLER FALLS</span>
+    <h2 id="deathTitle"></h2>
+    <p id="deathCopy"></p>
+    <div class="death-actions">
+      <button id="newHeir" class="primary">Raise the next heir</button>
+    </div>
+  </article>
+`;
+
+const combatOverlay = document.createElement('section');
+combatOverlay.id = 'combat';
+combatOverlay.className = 'modal combat-modal';
+combatOverlay.hidden = true;
+combatOverlay.innerHTML = `
+  <article>
+    <span class="eyebrow">TACTICAL ENGAGEMENT</span>
+    <h2 id="combatTitle"></h2>
+    <p id="combatCopy"></p>
+    <div class="combat-bars">
+      <div><span>Controller</span><b id="combatPlayer"></b></div>
+      <div><span>Enemy</span><b id="combatEnemy"></b></div>
+    </div>
+    <canvas id="spellPad" width="640" height="280" aria-label="Spell casting pad"></canvas>
+    <p id="spellHint">Swipe shapes to cast: triangle (tetra), square (cube), pentagon (dodeca), loop (sphere). Tap pause for tactical control.</p>
+    <div class="combat-actions">
+      <button id="combatPause">Pause</button>
+      <button id="combatRetreat">Retreat</button>
+    </div>
+  </article>
+`;
+
+// Add modals to shell
+shell.appendChild(modalOverlay);
+shell.appendChild(deathOverlay);
+shell.appendChild(combatOverlay);
+
+// Assemble shell with game board first (it's primary)
+shell.appendChild(canvas);
 app.replaceChildren(shell);
 
 const q = <T extends HTMLElement>(selector: string) => shell.querySelector<T>(selector)!;
@@ -289,64 +305,52 @@ updateUi();
 requestAnimationFrame(frame);
 
 function bindUi() {
-  q<HTMLButtonElement>('#sound').onclick = () => {
-    if (q<HTMLButtonElement>('#sound').textContent === 'Sound') {
-      q<HTMLButtonElement>('#sound').textContent = 'Sound on';
-      synth.start();
-      void introTrack.play().catch(() => undefined);
-    } else {
-      q<HTMLButtonElement>('#sound').textContent = 'Sound';
-      synth.stop();
-      introTrack.pause();
-    }
-  };
-  q<HTMLButtonElement>('#full').onclick = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void shell.requestFullscreen();
-  };
-  q<HTMLButtonElement>('#reset').onclick = () => {
-    if (!confirm('Start over with a new seed?')) return;
-    localStorage.removeItem(SAVE_KEY);
-    state = freshState();
-    world = createWorld(state.seed, state.villages, state.factions);
-    moveTarget = null;
-    addLog('A new political map rises.');
-    revealAround(state.location.x, state.location.y);
-    save();
-    updateUi();
-  };
+  // Setup panel toggle buttons
+  const tabButtons = shell.querySelectorAll<HTMLButtonElement>('.tab-button');
+  const panels = new Map<string, HTMLElement>();
+  
+  ['life', 'party', 'politics', 'log'].forEach(name => {
+    const panel = q<HTMLElement>(`.panel-${name}`);
+    if (panel) panels.set(name, panel);
+  });
+  
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      const panelName = btn.getAttribute('data-panel');
+      if (!panelName) return;
+      
+      const isActive = btn.getAttribute('aria-pressed') === 'true';
+      
+      // Close all other buttons and panels
+      tabButtons.forEach(b => b.setAttribute('aria-pressed', 'false'));
+      panels.forEach(p => p.classList.remove('active'));
+      
+      // Toggle the clicked panel
+      if (!isActive) {
+        btn.setAttribute('aria-pressed', 'true');
+        const panel = panels.get(panelName);
+        if (panel) panel.classList.add('active');
+      }
+    });
+  });
+
+  // Core game actions
   q<HTMLButtonElement>('#rest').onclick = restYear;
   q<HTMLButtonElement>('#chooseHeir').onclick = chooseHeir;
   q<HTMLButtonElement>('#runSeason').onclick = runSeason;
   q<HTMLButtonElement>('#approach').onclick = approachLocation;
   q<HTMLButtonElement>('#skirmish').onclick = () => openCombat('field clash');
-  q<HTMLButtonElement>('#mobileRest').onclick = restYear;
-  q<HTMLButtonElement>('#mobileSeason').onclick = runSeason;
-  q<HTMLButtonElement>('#mobileApproach').onclick = approachLocation;
-  q<HTMLButtonElement>('#mobileSkirmish').onclick = () => openCombat('field clash');
   q<HTMLButtonElement>('#newHeir').onclick = spawnHeir;
   q<HTMLButtonElement>('#combatPause').onclick = toggleCombatPause;
   q<HTMLButtonElement>('#combatRetreat').onclick = retreatCombat;
-  bindMobilePanels();
+  
+  // Input handling
   bindSpellPad();
   canvas.addEventListener('pointerdown', handleCanvasClick);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
   window.addEventListener('beforeunload', save);
-}
-
-function bindMobilePanels() {
-  const tabs = Array.from(shell.querySelectorAll<HTMLButtonElement>('.mobile-tab'));
-  const setPanel = (next: string) => {
-    const current = shell.dataset.mobilePanel ?? 'commanders';
-    const panel = current === next ? '' : next;
-    shell.dataset.mobilePanel = panel;
-    tabs.forEach((tab) => tab.classList.toggle('active', tab.dataset.panelTarget === panel));
-  };
-  shell.dataset.mobilePanel = 'commanders';
-  tabs.forEach((tab) => {
-    tab.onclick = () => setPanel(tab.dataset.panelTarget ?? 'commanders');
-  });
 }
 
 function frame(now: number) {
