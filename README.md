@@ -10,6 +10,12 @@ Place incoming game assets under `public/assets/` for direct browser use. The
 current repository includes:
 
 - `public/assets/intro-1min20-narration-music.mp3`
+- `public/assets/art/populous-diorama.webp`
+- `public/assets/art/fable-storybook.webp`
+- `public/assets/art/kingdoms-monarch.webp`
+
+The full source pack remains in `.assets/Game media pack/` as creative
+reference; trial images are not canon and are not all expected to ship.
 
 ## Run
 

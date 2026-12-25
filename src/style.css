@@ -199,6 +199,9 @@ button:focus-visible {
   right: 26px;
   width: 260px;
   padding: 17px;
+  background:
+    linear-gradient(180deg, rgba(4, 9, 15, .91), rgba(4, 9, 15, .78)),
+    url('/assets/art/fable-storybook.webp') center 20% / cover;
 }
 
 .memory-card h2 {
@@ -318,7 +321,9 @@ button:focus-visible {
 .modal article {
   width: min(620px, calc(100vw - 40px));
   border: 1px solid #75988f88;
-  background: linear-gradient(145deg, #111924, #0b1118);
+  background:
+    linear-gradient(145deg, rgba(17, 25, 36, .94), rgba(11, 17, 24, .86)),
+    url('/assets/art/kingdoms-monarch.webp') center / cover;
   box-shadow: 0 30px 100px #000;
   padding: clamp(25px, 4vw, 42px);
 }
