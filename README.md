@@ -8,6 +8,16 @@ The roguelite hook is a **solo start**: first run opens with only the controller
 You unlock additional retainer slots by building clout (legacy, reputation, exploration)
 and through heir cycles.
 
+## Sacred geometry combat
+
+Combat includes an optional **real-time skirmish** layer with tactical pausing:
+
+- Start a fight with **Skirmish**.
+- Draw swipe gestures on the spell pad to cast sacred-geometry spells.
+- Shapes map to forms (`tetra`, `cube`, `octa`, `dodeca`, `icosa`, `sphere`) and unlock by legacy.
+- Gesture speed + path curvature drive impact (trackball-style impulse feel).
+- Use **Pause/Resume** for tactical timing, then cast and reposition.
+
 ## Assets
 
 Place incoming game assets under `public/assets/` for direct browser use. The
@@ -42,6 +52,7 @@ Click a passable tile or use WASD/arrow keys to move.
 - Use **E** (or **Approach location**) to trigger location choices.
 - Click commanders to issue orders (`hold`, `patrol`, `raid`, `trade`, `inspire`) and cycle gear.
 - Use **Run season** to resolve all commander directives and faction shifts.
+- Use **Skirmish** for real-time gesture-casting combat.
 - Use **Rest one year** to age forward and build legacy continuity.
 - On mobile, use the bottom HUD tabs (**Party/Life/Politics/Log**) and quick actions.
 

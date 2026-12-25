@@ -9,6 +9,7 @@ type OrderType = 'hold' | 'patrol' | 'raid' | 'trade' | 'inspire';
 type Perk = 'IronDiscipline' | 'Quartermaster' | 'Diplomat' | 'Populist' | 'Firebrand' | 'Caretaker';
 type Ability = 'Brace' | 'Ambush' | 'Volley' | 'Ward' | 'Bargain' | 'Rally';
 type GearItem = 'None' | 'Bronze' | 'Iron' | 'Silk' | 'Relic';
+type GeometryForm = 'tetra' | 'cube' | 'octa' | 'dodeca' | 'icosa' | 'sphere' | 'line';
 
 interface Tile {
   x: number;
@@ -94,6 +95,17 @@ interface SaveData {
   selectedCommanderId: string | null;
 }
 
+interface CombatState {
+  enemy: string;
+  hp: number;
+  maxHp: number;
+  playerHp: number;
+  playerMaxHp: number;
+  shield: number;
+  paused: boolean;
+  source: string;
+}
+
 const ROWS = 13;
 const COLS = 18;
 const MAX_COMMANDERS = 16;
@@ -174,6 +186,7 @@ shell.innerHTML = `
     <div class="season-actions">
       <button id="runSeason" class="primary">Run season</button>
       <button id="approach">Approach location</button>
+      <button id="skirmish">Skirmish</button>
     </div>
   </aside>
 
@@ -198,6 +211,7 @@ shell.innerHTML = `
     <div class="mobile-actions">
       <button id="mobileApproach">Approach</button>
       <button id="mobileSeason" class="primary">Season</button>
+      <button id="mobileSkirmish">Skirmish</button>
       <button id="mobileRest">Rest</button>
     </div>
   </section>
@@ -221,6 +235,24 @@ shell.innerHTML = `
       </div>
     </article>
   </section>
+
+  <section id="combat" class="modal combat-modal" hidden>
+    <article>
+      <span class="eyebrow">TACTICAL ENGAGEMENT</span>
+      <h2 id="combatTitle"></h2>
+      <p id="combatCopy"></p>
+      <div class="combat-bars">
+        <div><span>Controller</span><b id="combatPlayer"></b></div>
+        <div><span>Enemy</span><b id="combatEnemy"></b></div>
+      </div>
+      <canvas id="spellPad" width="640" height="280" aria-label="Spell casting pad"></canvas>
+      <p id="spellHint">Swipe shapes to cast: triangle (tetra), square (cube), pentagon (dodeca), loop (sphere). Tap pause for tactical control.</p>
+      <div class="combat-actions">
+        <button id="combatPause">Pause</button>
+        <button id="combatRetreat">Retreat</button>
+      </div>
+    </article>
+  </section>
 `;
 
 shell.append(canvas);
@@ -236,10 +268,17 @@ let eventOpen = false;
 let pulse = 0;
 let stepAccumulator = 0;
 let previous = performance.now();
+let combat: CombatState | null = null;
+let gesturePath: Array<{ x: number; y: number; t: number }> = [];
+let gestureStart = 0;
 let asset = {
   diorama: new Image()
 };
 asset.diorama.src = new URL('assets/art/populous-diorama.webp', document.baseURI).href;
+const spellPad = q<HTMLCanvasElement>('#spellPad');
+const spellCtx = spellPad.getContext('2d') ?? (() => {
+  throw new Error('Missing spell pad context');
+})();
 
 bindUi();
 revealAround(state.location.x, state.location.y);
@@ -277,11 +316,16 @@ function bindUi() {
   q<HTMLButtonElement>('#chooseHeir').onclick = chooseHeir;
   q<HTMLButtonElement>('#runSeason').onclick = runSeason;
   q<HTMLButtonElement>('#approach').onclick = approachLocation;
+  q<HTMLButtonElement>('#skirmish').onclick = () => openCombat('field clash');
   q<HTMLButtonElement>('#mobileRest').onclick = restYear;
   q<HTMLButtonElement>('#mobileSeason').onclick = runSeason;
   q<HTMLButtonElement>('#mobileApproach').onclick = approachLocation;
+  q<HTMLButtonElement>('#mobileSkirmish').onclick = () => openCombat('field clash');
   q<HTMLButtonElement>('#newHeir').onclick = spawnHeir;
+  q<HTMLButtonElement>('#combatPause').onclick = toggleCombatPause;
+  q<HTMLButtonElement>('#combatRetreat').onclick = retreatCombat;
   bindMobilePanels();
+  bindSpellPad();
   canvas.addEventListener('pointerdown', handleCanvasClick);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
@@ -306,6 +350,7 @@ function frame(now: number) {
   const dt = Math.min((now - previous) / 1000, 0.05);
   previous = now;
   pulse += dt;
+  stepCombat(dt);
   stepAccumulator += dt;
   if (!eventOpen && state.alive) {
     keyboardMove();
@@ -321,6 +366,11 @@ function frame(now: number) {
 
 function onKeyDown(event: KeyboardEvent) {
   const key = event.key.toLowerCase();
+  if (combat) {
+    if (key === 'p') toggleCombatPause();
+    if (key === 'escape') retreatCombat();
+    return;
+  }
   keys.add(key);
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
     event.preventDefault();
@@ -709,6 +759,228 @@ function revealRoamers() {
     selected.location.y = clamp(selected.location.y, 0, ROWS - 1);
     revealAround(selected.location.x, selected.location.y);
     addLog(`Rumor placed ${selected.name} nearby.`);
+  }
+}
+
+function bindSpellPad() {
+  const point = (event: PointerEvent) => {
+    const rect = spellPad.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * spellPad.width,
+      y: ((event.clientY - rect.top) / rect.height) * spellPad.height,
+      t: performance.now()
+    };
+  };
+  spellPad.addEventListener('pointerdown', (event) => {
+    if (!combat) return;
+    gesturePath = [point(event)];
+    gestureStart = performance.now();
+    spellPad.setPointerCapture(event.pointerId);
+    drawSpellPad();
+  });
+  spellPad.addEventListener('pointermove', (event) => {
+    if (!combat || gesturePath.length === 0) return;
+    gesturePath.push(point(event));
+    drawSpellPad();
+  });
+  spellPad.addEventListener('pointerup', (event) => {
+    if (!combat || gesturePath.length === 0) return;
+    gesturePath.push(point(event));
+    castGesture();
+    gesturePath = [];
+    drawSpellPad();
+  });
+}
+
+function openCombat(source: string) {
+  if (eventOpen || !state.alive || combat) return;
+  const base = 55 + state.year * 8 + Math.floor(state.legacy / 3);
+  combat = {
+    enemy: `Hostile cohort (${source})`,
+    hp: base,
+    maxHp: base,
+    playerHp: 120 + Math.floor(controlled().length * 8) + Math.floor(state.legacy / 2),
+    playerMaxHp: 120 + Math.floor(controlled().length * 8) + Math.floor(state.legacy / 2),
+    shield: 0,
+    paused: false,
+    source
+  };
+  eventOpen = true;
+  q('#combat').hidden = false;
+  q('#combatTitle').textContent = combat.enemy;
+  q('#combatCopy').textContent = 'Cast sacred geometry with touch gestures. Real-time runs unless paused.';
+  q('#combatPause').textContent = 'Pause';
+  drawSpellPad();
+  updateCombatUi();
+}
+
+function updateCombatUi() {
+  if (!combat) return;
+  q('#combatPlayer').textContent = `${Math.max(0, Math.floor(combat.playerHp))} / ${combat.playerMaxHp}`;
+  q('#combatEnemy').textContent = `${Math.max(0, Math.floor(combat.hp))} / ${combat.maxHp}`;
+}
+
+function stepCombat(dt: number) {
+  if (!combat || combat.paused) return;
+  const pressure = 4 + state.year * 0.6;
+  const mitigated = Math.max(0.5, pressure - combat.shield);
+  combat.playerHp -= mitigated * dt;
+  combat.shield = Math.max(0, combat.shield - dt * 1.8);
+  if (combat.playerHp <= 0) {
+    addLog('Skirmish lost. Your line survives, but prestige faltered.');
+    state.reputation = Math.max(0, state.reputation - 5);
+    state.legacy = Math.max(0, state.legacy - 2);
+    closeCombat();
+    return;
+  }
+  updateCombatUi();
+}
+
+function toggleCombatPause() {
+  if (!combat) return;
+  combat.paused = !combat.paused;
+  q('#combatPause').textContent = combat.paused ? 'Resume' : 'Pause';
+  q('#combatCopy').textContent = combat.paused
+    ? 'Tactical pause active. Plan your next geometry and release when ready.'
+    : 'Real-time active. Enemy pressure resumes.';
+}
+
+function retreatCombat() {
+  if (!combat) return;
+  addLog('You withdrew from combat and regrouped.');
+  state.reputation = Math.max(0, state.reputation - 2);
+  closeCombat();
+}
+
+function closeCombat() {
+  combat = null;
+  eventOpen = false;
+  q('#combat').hidden = true;
+  gesturePath = [];
+  updateUi();
+  save();
+}
+
+function castGesture() {
+  if (!combat || gesturePath.length < 2) return;
+  const duration = Math.max(60, performance.now() - gestureStart);
+  const trace = simplifyGesture(gesturePath);
+  const form = classifyGeometry(trace);
+  const power = gesturePower(trace, duration);
+  resolveSpell(form, power);
+  updateCombatUi();
+  if (combat.hp <= 0) {
+    addLog(`Victory in ${combat.source}.`);
+    state.reputation += 6;
+    state.legacy += 8;
+    if (Math.random() < 0.25) state.relics += 1;
+    maybeExpandCohortCap();
+    closeCombat();
+  }
+}
+
+function simplifyGesture(points: Array<{ x: number; y: number; t: number }>) {
+  const stride = Math.max(1, Math.floor(points.length / 18));
+  const sampled: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < points.length; i += stride) sampled.push({ x: points[i].x, y: points[i].y });
+  const last = points[points.length - 1];
+  sampled.push({ x: last.x, y: last.y });
+  return sampled;
+}
+
+function classifyGeometry(points: Array<{ x: number; y: number }>): GeometryForm {
+  if (points.length < 3) return 'line';
+  const start = points[0];
+  const end = points[points.length - 1];
+  const closed = Math.hypot(end.x - start.x, end.y - start.y) < 70;
+  let corners = 0;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const c = points[i + 1];
+    const ang = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x));
+    const turn = Math.min(ang, Math.PI * 2 - ang);
+    if (turn > 0.8) corners += 1;
+  }
+  const unlocked = geometryUnlocks();
+  if (closed && corners >= 8 && unlocked.includes('sphere')) return 'sphere';
+  if (closed && corners >= 6 && unlocked.includes('icosa')) return 'icosa';
+  if (closed && corners >= 5 && unlocked.includes('dodeca')) return 'dodeca';
+  if (closed && corners >= 4 && unlocked.includes('cube')) return 'cube';
+  if (closed && corners >= 3 && unlocked.includes('tetra')) return 'tetra';
+  if (corners >= 2 && unlocked.includes('octa')) return 'octa';
+  return 'line';
+}
+
+function geometryUnlocks() {
+  const forms: GeometryForm[] = ['tetra', 'cube'];
+  if (state.legacy >= 20) forms.push('octa');
+  if (state.legacy >= 45) forms.push('dodeca');
+  if (state.legacy >= 75) forms.push('icosa');
+  if (state.legacy >= 110) forms.push('sphere');
+  return forms;
+}
+
+function gesturePower(points: Array<{ x: number; y: number }>, durationMs: number) {
+  let distance = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    distance += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  const speed = distance / Math.max(140, durationMs);
+  const curvature = Math.min(2.4, points.length / 10);
+  return Math.max(0.8, Math.min(6, speed * 1.8 + curvature));
+}
+
+function resolveSpell(form: GeometryForm, power: number) {
+  if (!combat) return;
+  let damage = 4 + power * 2;
+  let note = '';
+  if (form === 'tetra') {
+    damage *= 1.5;
+    note = 'Tetra Sunder';
+  } else if (form === 'cube') {
+    combat.shield = Math.min(10, combat.shield + 3 + power * 0.5);
+    damage *= 1.1;
+    note = 'Cube Ward';
+  } else if (form === 'octa') {
+    damage *= 1.9;
+    note = 'Octa Rift';
+  } else if (form === 'dodeca') {
+    damage *= 2.4;
+    state.reputation += 1;
+    note = 'Dodeca Prism';
+  } else if (form === 'icosa') {
+    damage *= 2.9;
+    combat.shield = Math.min(10, combat.shield + 1);
+    note = 'Icosa Storm';
+  } else if (form === 'sphere') {
+    damage *= 3.8;
+    combat.shield = Math.min(10, combat.shield + 3);
+    note = 'Sphere Nova';
+  } else {
+    note = 'Line Bolt';
+  }
+  combat.hp -= damage;
+  q('#combatCopy').textContent = `${note}: ${Math.round(damage)} impact.`;
+}
+
+function drawSpellPad() {
+  spellCtx.clearRect(0, 0, spellPad.width, spellPad.height);
+  const g = spellCtx.createLinearGradient(0, 0, spellPad.width, spellPad.height);
+  g.addColorStop(0, '#0f1b2b');
+  g.addColorStop(1, '#1b1326');
+  spellCtx.fillStyle = g;
+  spellCtx.fillRect(0, 0, spellPad.width, spellPad.height);
+  spellCtx.strokeStyle = '#5daea2aa';
+  spellCtx.lineWidth = 1;
+  spellCtx.strokeRect(4, 4, spellPad.width - 8, spellPad.height - 8);
+  if (gesturePath.length > 1) {
+    spellCtx.strokeStyle = '#f0d496';
+    spellCtx.lineWidth = 4;
+    spellCtx.beginPath();
+    spellCtx.moveTo(gesturePath[0].x, gesturePath[0].y);
+    for (let i = 1; i < gesturePath.length; i += 1) spellCtx.lineTo(gesturePath[i].x, gesturePath[i].y);
+    spellCtx.stroke();
   }
 }
 

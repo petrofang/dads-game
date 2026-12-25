@@ -407,6 +407,56 @@ button:focus-visible {
   font-size: 8px;
 }
 
+.combat-modal article {
+  width: min(760px, calc(100vw - 28px));
+  background: linear-gradient(165deg, rgba(14, 23, 35, 0.96), rgba(15, 13, 30, 0.92));
+}
+
+.combat-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 10px;
+}
+
+.combat-bars div {
+  border: 1px solid #6f888255;
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+}
+
+.combat-bars span {
+  color: #93a6a2;
+  font-size: 9px;
+}
+
+.combat-bars b {
+  color: #f0d496;
+  font-size: 14px;
+}
+
+#spellPad {
+  width: 100%;
+  height: 220px;
+  border: 1px solid #7d978f66;
+  background: #0c1522;
+  touch-action: none;
+}
+
+#spellHint {
+  margin-top: 8px;
+  font-size: 9px;
+  color: #9eb4ae;
+}
+
+.combat-actions {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .death-card { text-align: center; }
 .death-actions { margin-top: 18px; }
 
@@ -554,10 +604,6 @@ button:focus-visible {
     gap: 6px;
   }
 
-  .mobile-actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .mobile-tab {
     padding: 8px 6px;
     font-size: 10px;
@@ -582,6 +628,10 @@ button:focus-visible {
 
   .modal h2 {
     font-size: clamp(24px, 8vw, 42px);
+  }
+
+  #spellPad {
+    height: 180px;
   }
 
   #modalChoices button {
