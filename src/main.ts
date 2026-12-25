@@ -530,12 +530,26 @@ function runSeason() {
     return;
   }
   const prng = new PRNG(state.seed + state.year * 11 + state.legacy * 7 + state.reputation);
-  roster.forEach((commander) => resolveCommanderTurn(commander, controller, prng));
+  
+  let disobeyCount = 0;
+  roster.forEach((commander) => {
+    const obeyed = resolveCommanderTurn(commander, controller, prng);
+    if (!obeyed) disobeyCount++;
+  });
+  
   applyFactionDrift(prng);
   state.legacy += roster.length * 0.6;
   state.reputation = clamp(state.reputation, 0, 200);
   maybeExpandCohortCap();
-  addLog(`Season resolved: ${roster.length} commander directives processed.`);
+  
+  let message = `Season Y${state.year}: ${roster.length} commander${roster.length !== 1 ? 's' : ''}`;
+  if (disobeyCount > 0) {
+    message += ` · ${disobeyCount} defied orders`;
+  }
+  message += ` · Legacy now ${Math.floor(state.legacy)}`;
+  addLog(message);
+  
+  state.year += 1;
   updateUi();
   save();
 }
@@ -616,6 +630,7 @@ function resolveCommanderTurn(commander: Commander, controller: Commander, prng:
   state.timber = Math.max(0, state.timber + timberDelta);
   state.reputation = Math.max(0, state.reputation + repDelta);
   if (commander.currentOrder === 'raid' && commander.pawns < 18) commander.approval = clamp(commander.approval - 4, 0, 100);
+  return obeys;
 }
 
 function pawnFeedback(commander: Commander) {
