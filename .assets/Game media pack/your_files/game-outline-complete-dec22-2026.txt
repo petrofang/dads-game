@@ -1,0 +1,524 @@
+GAME OUTLINE - COMPLETE NOTES
+Placeholder Final Name
+Compiled December 22, 2026
+Friedreaz / Wesley Wilson
+
+============================================================
+1. THE CORE SHAPE
+============================================================
+
+You play the Caesar shape. Not Caesar. A role template: the
+center figure a whole world reacts around. Modders could
+build Caesar, or any historical figure, on top of the shape.
+We build the shape, never the named person.
+
+Historical-figure engagement is advertising implication only.
+Visuals suggest epic character arcs, classic political
+battles, wars with characters who matter. No figure is ever
+named in game. The world is fully procedural.
+
+The truth under the advertisement: you will probably die
+horribly. Make a fool of yourself repeatedly. Play lesser
+characters around simulated impact-type characters, long to
+be a hero, die in a farming accident, playthrough ends,
+start over. Legacy accumulates across deaths inside one
+committed reality until, eventually, a character with real
+impact potential can be launched. Earned, never granted.
+
+============================================================
+2. THE CASCADE - CORE MECHANIC
+============================================================
+
+Main character / Controller
+  Commanders who follow (up to 16)
+    Sub-followers under commanders
+      Followers under them
+        Towns, villages, civilization-level interaction
+
+Every level has personalities. Unique classic personality
+traits. Interactions inspire or discourage. Approval and
+morale flow up and down the cascade. Social-historical
+economics underneath. Empires taking over each other.
+10,000 years of human politics in the background.
+
+Commanders are the most malleable unit the player controls:
+classes, personalities, traits, abilities and spells,
+skills and perks, stats, equipment. How easily each aspect
+can be adjusted differs per commander, set by creation
+factors and adjustment history.
+
+Commanders are found randomly generated or pre-designed,
+inside factions, leading factions, or roaming. Recruitment
+is social and political, determined by interaction between
+the target or their owning party and the player's available
+commanders.
+
+One commander is the Controller, the player's main.
+Orders are issued by the player. Responsiveness depends on
+approval of the Controller. Low approval: orders disregarded,
+own preferences executed instead, including gear changes and
+ability choices. Approval moves with battle and political
+success, decisions, orders given, and personality. Moral
+stat tied to approval and traits. Each commander is
+responsible for a portion of the army, pawns who influence
+the commander's approval and morale. Commander perks can
+override or alter any existing mechanic.
+
+============================================================
+3. COMBAT
+============================================================
+
+Visceral. Super action RPG. Console-like. Easy to get into
+in the first minute. Depth underneath, entry simple.
+Non-target combat, hitting multiple enemies.
+
+Encounter shape: character runs up, does the action, pulls
+back, adjustable. Animated kill and fight sequences, slowed
+down and adjusted on the fly. Point-by-point physics.
+Free-form camera. Cinematic flyovers to see combat physics.
+Game remembers how characters were trained and how they
+fit together. Complexity like old-school football playbooks:
+many plays, adjustable.
+
+Strike Atlas: exactly 80 anatomical hit locations tied to
+combat mechanisms. Physics implied in demos; strong physics
+engine built by Wesley himself later.
+
+Auto-battler layer: preparation, then characters fight.
+Playbook setup deep, execution automatic where chosen.
+
+============================================================
+4. SHAPES, DICE, PROGRESSION
+============================================================
+
+Platonic solids equal the amount of character skills and
+development available at start.
+
+Start locked: Tetrahedron (4 faces) and Cube (6 faces) only.
+Three-question quiz per shape. Other solids unlock later:
+Octahedron, Dodecahedron (12 faces, 20 vertices, 30 edges),
+Icosahedron (20 faces, 12 vertices, 30 edges), intermediate
+shapes, then Sphere.
+
+Sphere is final mastery: unlocked after enough interaction
+and accomplishment, then no progression, achievement, or
+engagement gates. Full power and customization.
+
+Roguelike deaths and accomplishments unlock more shapes,
+more skill trees, more startup options. Unlocks hidden
+under the hood in main settings, discovered across
+playthroughs. Hide as much of the game as possible. Super
+simplified at first. The game grows around how the player
+plays.
+
+Progression: start weak. Die a lot. Learn. Easy curve at
+start. Braver and more curious means more challenge.
+Fall, death, learn is the loop.
+
+Dice: real dice only, d3 to d20, possible rolls only.
+d10 is the fate die: pentagonal trapezohedron, 10 kite
+faces, 12 vertices, 20 edges. Tie-breaks, random role
+draws, randomization. Known fix pending: nine binary quiz
+questions with two starting shapes cannot tie, so the d10
+tie-break cannot trigger as built. Eight or ten scored
+questions is the pending choice.
+
+============================================================
+5. LIFE, DEATH, LEGACY, SEEDS
+============================================================
+
+Lifespan 70 years unless a condition extends it. Consistent
+state, auto-save. Reload returns to same world, seed, age,
+reputation, legacy.
+
+Full session living 70 years with no health bonuses: about
+three hours, refined to two to three hours by safety and
+risk choices. Many death conditions: aging, illness and
+ailment percentage chances, accidents, battle.
+
+Death: rejoin the same seed and world as a relative.
+Politics and people remain. Magic items, new skills,
+advanced classes carry differently. After four playthroughs
+living past age 35, a turning point.
+
+Seed: a full continuous realm, uniquely generated per
+player, building forever as explored. Seeds tradable; a seed
+can carry multiple people's playthroughs over a 30-year
+process. Build the legacy, then create the realm. Seed
+information stays out of trailers except one screen.
+
+============================================================
+6. WORLD AND MAP
+============================================================
+
+Overland map: normal customizable JRPG map pieces, not
+polygon pieces. Populous-style map with pieces on it.
+Nexus types: villages, towns, each with its own balance
+and shape, spidergram of resources and trade skills.
+
+Villagers: minimalist, mildly programmed, village life,
+slight abilities, personality, qualities morphing into
+about three categories. Skill upgrades tradable for
+equipment. Start low-key: peaceful pre-industrial villages,
+spirit of pre-industrial France, not French. Player peace
+builds reputation. Stick figures or simpler at base level.
+
+Overland interactions: pick up parts of the environment
+that spawn bonuses or relationships. Exploration-reaction
+is the primary feel. Dialogue minimal. Dynamic
+relationships. Interaction degree tunable in settings,
+including selling by type and value.
+
+End feel: nostalgic JRPG surface, triple-A core underneath,
+highly customizable, fully moddable, quality-of-life ethics
+codex, expandable from the core regardless of tech.
+Quality-of-life project: interaction quality and engagement
+are the product.
+
+============================================================
+7. MODDING AND PLACEHOLDER DISCIPLINE
+============================================================
+
+No invented IP. No invented title, character names, place
+names, lore, or taglines. Placeholders everywhere a name
+would go: Placeholder Character, Placeholder Map,
+Placeholder Final Name.
+
+Modders can change the environment any way they feel
+appropriate, working constructively with game groups.
+Ridiculous skins are a modder and vendor capability only,
+never generated by us. Historical figures are a modder
+capability only, never built by us.
+
+Creative influences locked in transfer file: Fable, Dragon
+Age, Final Fantasy only. Wider references are feel and
+mechanics landscape, not creative influence claims.
+
+Metaphor rule: metaphorical and rhetorical suggestions are
+shape, never exact cases, unless specifically stated.
+
+============================================================
+8. MECHANICS LANDSCAPE - WHAT OTHERS PROVED
+============================================================
+
+Dark ARPG combat: Oniro (21-class multiclass, offline,
+100+ dungeons), AnimA (offline loot depth), Shadowborn
+(heirloom retirement), Pascal's Wager (Souls-like hordes),
+Grimvalor (low-end dark hack and slash), Dreadguard /
+Hellguard (skill-based, no autoplay; Play-incompatible on
+A17, sideload license-blocked).
+
+Autoplay depth: AFK Journey (hex placement, auto-battle,
+offline rewards), Loop Hero (hero walks and fights alone,
+player places terrain).
+
+AI characters interacting: iLands (agent lives between
+chats, posts, befriends other agents, token monetization),
+Enjoy AI Town (thousands of AI residents), Redbean
+(characters act between visits), HoloArcade (multi-character
+table, shared memory), Generative Agents Smallville
+(25 agents, memory, reflection, planning; research).
+
+Personality and history: Crusader Kings III (traits,
+relationships, dynasties), Dwarf Fortress (personalities,
+civilizations, simulated centuries), RimWorld (traits,
+storyteller), Shadow of War Nemesis (rank hierarchy,
+memory, betrayal).
+
+Hierarchy and civilization: Bannerlord (clans, seniority,
+captains, kingdoms), Kenshi (squad to settlement, factions
+war without you), Starsector (factions, trade, colonies),
+X4 Foundations (full economy agents).
+
+Gap nobody ships: all of it in one system. AI towns without
+war or economy. Politics without a walking main character.
+Hierarchy without personality simulation. Depth without
+accessibility. The commander cascade with inspiration and
+discouragement flowing both directions is the unbuilt piece.
+
+============================================================
+9. DEMOS, SHOWCASE, PROMO STATE
+============================================================
+
+Spaces built: One Minute 22 Demo, 2-Minute Game Showcase,
+Overland Map Tech Demo, Encounter Demo, Platonic Solids
+Prototype, 3 to 20 Sided Dice, All Shapes Chart, TA
+Kingdoms Fable Populous Look and Feel.
+
+Showcase audit, December 5: placeholder sweep holds, no
+invented names. Fails: no fall/death/learn, Beat 1 title
+card with no HUD or gameplay, Dragon Age and Final Fantasy
+absent while other references frame beats, no modding beat,
+quiz count mismatch, not a video. Fix order proposed:
+fall/death/learn, Beat 1 HUD, influence conflict, modding,
+quiz count. First fix choice still open.
+
+Video: one 70 percent low-fi amalgamation, no single
+reference dominating, no verbatim dialogue. Steam trailer
+primarily gameplay, player perspective, HUD visible.
+Narration: light female New Zealand concierge voice.
+Music: Strider-inspired, slowed 8-bit, 104 bpm, A minor,
+quiet under narration. Clean narration is the safe mix.
+
+White papers: all inputs as a single thing, verbatim,
+grammar-sorted only. Not yet produced.
+
+============================================================
+10. OPEN DECISIONS
+============================================================
+
+First slice: team setup and auto-battle, or life between
+battles. Quiz count eight or ten. Sphere threshold.
+Showcase fix order. Wider references scope. Per-nexus
+balance and shape. Mechanics landscape file saving.
+
+Outline only until Wesley says create.
+
+
+============================================================
+11. FAILURE SPACE AND PROCEDURAL GENERATION
+============================================================
+
+Billions of potential failures a character can experience,
+and none of them wasted. A bad roll at the beginning, a
+small life, a stupid death: if the player sticks to that
+seed, the world carries the mark. A family line. A village
+that remembers. A commander discouraged at the wrong
+moment. Failure compounds into history the same way
+success does. The farming legacy accident is content.
+
+Very procedural, generated on the fly, building itself
+around the player. Options open only as proficiency grows.
+Unlimited pitfalls, generated by the simulation rather
+than listed by a designer.
+
+Engagement builds dramatically. There is always a live
+option to stumble across something that changes the entire
+legacy: a relic, a person, a place, a roll.
+
+============================================================
+12. PSYCHOLOGICAL LAYER AND PRIVACY LOCK
+============================================================
+
+Deeper psychological systems are seeded in, reading how
+the player interacts. None of that data is ever shared
+with anybody. Stated plainly and publicly: engaging with
+this game is not data scraping. The reading stays in the
+game and serves the player. Privacy by architecture, not
+by policy page.
+
+============================================================
+13. OSSIFICATION AND SEED EQUITY
+============================================================
+
+Deep ossification process: modders and developers cannot
+scrape data from seeds. A traded seed is a hardened shell
+providing only generalized information, a fundamental non
+sequitur layer. Investigative scraping technology gets
+junk food. The deeper part of the game, and how the AI
+codes itself around the player, can never fully be
+discovered from the traded artifact. Plays along with the
+dissociative mind-your-own-business attitude.
+
+Play style and experience do not translate into the seed
+as a profile. The seed reacts to the player but does not
+give itself away. On trade, the buyer receives the final
+version of that seed. The original player no longer has
+access, or retains access only under a shared agreement
+with the buyer.
+
+Litigatable equity, written into the terms, non-debatable:
+the deep data is never sold. If it were ever somehow
+discovered, it exists only under agreement or it
+disintegrates. Intensely sophisticated fail-overcoming is
+built in from the start.
+
+Player impact registers as general game qualities only: a
+permanent version of a classic game including those
+qualities. Creative energy shows up as a randomly
+generated RPG overland map, Heroes of Might and Magic 3
+shape, never as a psychological profile. The person stays
+private. The world they shaped is what trades.
+
+
+============================================================
+14. INTERACTION AND MOBILE CONTROLS
+============================================================
+
+Design intent: visceral console action surface, easy to
+get into, civilization simulation underneath. Controls
+must serve both layers without burying a first-time
+player. Hide as much as possible; super simplified first;
+the game grows around how the player wants to play.
+Options open only as proficiency grows. Hidden settings
+and unlocks appear in main settings after achievements;
+returning players notice new options that were not there.
+
+Control principles gathered across the work:
+- Minimal dialogue, no verbose chat interface. Basic
+  interactions natural, Fable-style exploration and
+  reaction, dynamic relationships shown through behavior.
+- Adjustable interaction degree: settings control how much
+  social, selling, and management depth the player engages.
+  Dialogue-free selling exists; selling type and value are
+  adjustable.
+- Tactical depth underneath simple input: detailed
+  anatomical combat and deep football-playbook tactical
+  setup, presented simply. Six-play playbook shape in the
+  encounter prototype: aggression, timing, spacing.
+- Auto-battler layer: team setup and playbook decisions
+  carry the strategy; slow speeds make gameplay three to
+  four times longer for players who want control.
+- Accessibility: no controller required, multitasking
+  friendly, stimulus adjustable. Kick Every Box style
+  auto-collect quality of life. Quality-of-life ethics
+  codex: expandable core, no punishment for accessibility.
+- Zoom as control language: Realm to Village to Street
+  View. Overland map pieces in normal customizable JRPG
+  shape, not polygon pieces. Clickable spidergrams for
+  resources, trade, and skills at village nexuses.
+- Gentle reactive touch for map and weather layers:
+  fluid, pretty, low-opacity UI, never combat. Combat
+  stays visceral and direct.
+- Gear handling: medium press for Gear and Lock, Sell,
+  Cosmetic. Locked gear cannot be sold or dropped by
+  auto-sell. Cosmetics recolor without stats.
+- Commander control: up to 16 Commanders under one
+  Controller. Approval governs order responsiveness; low
+  approval means disobedience and personal choices in gear
+  and abilities. Commanders carry responsibility for parts
+  of the army; pawns influence approval and morale.
+- Mobile reality check from device research: design must
+  respect mid-tier Android hardware. Reference device
+  Galaxy A17 5G, Exynos 1330, Mali-G68 MP2, likely 4 GB
+  RAM. Games that fit that class: AnimA, Shadowborn,
+  Grimvalor, Loop Hero. Games that do not: Wuthering
+  Waves at current install size, Dreadguard blocked by
+  Play incompatibility and license check. Performance
+  honesty is part of control design: input feel dies
+  first on weak hardware.
+- Non-target area combat hitting multiple enemies is the
+  proven mobile action shape: AnimA, Oniro, Shadowborn,
+  Pascal's Wager, Grimvalor all demonstrate versions.
+  Skill-based, no autoplay in the action layer; autoplay
+  depth lives in the simulation layer instead.
+
+============================================================
+15. GAME RESEARCH CATALOGUE - MECHANICS AND GAPS
+============================================================
+
+Surveying dark ARPG, autoplay, and AI-character games and
+ads is base-mechanics research, not shopping. Catalogue
+rule: mechanic proved, who proved it, what it lacks, how
+this design goes further. Historical figures are shape
+advertising only, never named, never exact cases.
+
+Dark ARPG and action layer:
+- Oniro: Redeev, AnimA studio successor. 100+ dungeons,
+  full campaign offline, 200+ legendary items, 21-class
+  multiclass interconnected skill tree. Proves mobile
+  dark hack-and-slash depth. Lacks cascade, civilization,
+  legacy.
+- AnimA: Diablo-style, true offline, 3 GB RAM minimum.
+  Proves horde area combat on mid hardware.
+- Shadowborn: classes, skill trees, heirloom and
+  retirement, offline, short loops. Proves inheritance
+  flavor. Steep in-app purchases to ignore.
+- Pascal's Wager: Souls-like, three fighters, hordes,
+  offline, low minimum specs, premium.
+- Grimvalor: dark hack-and-slash platformer, first act
+  free, low-end friendly.
+- Dreadguard / Hellguard: dark skill-based hack-and-slash,
+  no autoplay, solo/co-op/PvP. Proves demand. Blocked on
+  reference device by Play catalog and license check;
+  sideload installs but will not launch. No legitimate
+  route on that device.
+
+Autoplay and plays-itself layer:
+- AFK Journey: five heroes, hex placement, auto-battle,
+  offline rewards, shared levels. Proves idle depth.
+  Gacha monetization is the gap to refuse.
+- Loop Hero: hero walks and fights alone, player places
+  terrain and buildings. Proves emergent auto-adventure
+  with light hardware. Closest shape to simulation-first
+  play.
+- AI Dungeon, AI Tales, DIY Dungeon: living NPCs, memory,
+  dice and cards, adaptive enemies. Narrative systems,
+  not action games.
+
+AI characters and relationships layer:
+- iLands: design an AI personality, voice, interests;
+  remembers, stays active between chats, posts, connects
+  with other AI characters, develops unprompted. Proves
+  background-life demand. Lacks hierarchy, towns, economy,
+  combat, world reaction. Token monetization gap.
+- Enjoy AI Town, Redbean, HoloArcade, Generative Agents
+  Smallville: AI towns and social simulation proofs.
+  Lack war, economy, legacy, playable center.
+
+Personality, history, civilization layer:
+- Crusader Kings III: personality, dynasty, politics.
+  Lacks a walking main character in visceral combat.
+- Dwarf Fortress: deepest simulation, generated history.
+  Lacks accessibility.
+- RimWorld: emergent story from systems and traits.
+- Shadow of War Nemesis: enemies remember and rise.
+  Proves personal history with antagonists.
+- Bannerlord, Kenshi, Starsector, X4 Foundations, Total
+  War Three Kingdoms: commanders, followers, factions,
+  economy, empire. Lack real personality simulation
+  running under every person.
+
+Gap statement: nobody ships all of it in one system.
+AI towns lack war and economy. Crusader Kings lacks the
+walking main. Bannerlord lacks personality depth. Dwarf
+Fortress lacks accessibility. The commander cascade with
+inspiration and discouragement running both directions,
+under a role shape the whole world reacts around, with
+visceral easy-entry combat on top and a privacy-locked
+psychological layer underneath, is unbuilt. That is the
+opening.
+
+Genre research, December 2026: roguelite and roguelike
+among top Steam hit tags, life sim rising, median revenue
+low. Trailer research: gameplay in first three seconds,
+HUD visible, mechanic every ten seconds, death and learn
+inside twenty, build choice screen, title last, Steam
+trailers 60 to 90 seconds, six-second microtrailer loop
+from first visible video.
+
+============================================================
+16. CREATION PIPELINE AND MASTER FOLDER
+============================================================
+
+Wesley holds a master folder with all the concepts. This
+outline is the consolidated record to fold into it.
+White papers: all gaming inputs as a single thing,
+verbatim, grammar-sorted only. Placeholder discipline
+holds until he names otherwise: no invented title,
+character names, place names, lore, or taglines. No
+gingerbread generated by Muse; modder and vendor skin
+capability only. Creative influences locked: Fable,
+Dragon Age, Final Fantasy. Wider references are feel and
+mechanics research only.
+
+Free and low-ad tool pipeline researched December 2026,
+prices and caps to recheck before use: Godot, Blender,
+DaVinci Resolve or Shotcut, Google Flow, Leonardo, Bing
+Image Creator, Muse and Meta handoffs. Zero-dollar route
+exists end to end.
+
+Demo state carried forward: 70 percent low-fi amalgamation
+video shape, eight beats, placeholders, no verbatim
+dialogue. Showcase audit December 5, 2026: placeholder
+sweep held, core loop fall/death/learn absent, Beat 1
+title without HUD, influence conflict, modding beat
+missing, quiz count, slideshow not video. Fix order
+awaits his go. Seed information out of trailer except one
+seed screen. Death equals rejoin as a relative; after
+four playthroughs living past 35 is a turning point.
+
+============================================================
+SOVEREIGN WORKS NOTICE
+============================================================
+This work arises from a group process — all who contribute, respond, or give feedback share in its authorship. It grows through an evolving, ethically grounded ordering over an effectively infinite dataset of lived human experience, offered as a toolset for human transformative awareness: a meta-approach to the biology, consistency, and evolution of human consciousness. No learning model or AI system can validate, claim, or hold authority over this work; its authority rests with the human collective that co-creates it. Input and feedback are welcome and become part of the work.
