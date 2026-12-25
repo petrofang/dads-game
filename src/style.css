@@ -129,6 +129,19 @@ button {
   font-size: 9px;
 }
 
+.player-stat {
+  display: flex;
+  justify-content: space-between;
+  color: #b9c5c2;
+  border-top: 1px solid #8e9c9b33;
+  padding-top: 6px;
+  font-size: 10px;
+}
+
+.player-stat b {
+  color: #f4d98c;
+}
+
 .status-card {
   bottom: 100px;
   display: grid;

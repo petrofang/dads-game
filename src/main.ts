@@ -35,7 +35,7 @@ const hud = document.createElement('div');
 hud.className = 'hud';
 hud.innerHTML = `
   <header class="brand">
-    <span class="eyebrow">WATCH-ONLY TECH DEMO</span>
+    <span class="eyebrow">OVERLAND TECH DEMO</span>
     <strong>One seed. A living realm.</strong>
   </header>
   <div class="beat-copy">
@@ -47,13 +47,17 @@ hud.innerHTML = `
     <span>WORLD SEED</span>
     <strong>ASH-7184</strong>
     <i>persistent · reproducible · tradable</i>
+    <div class="player-stat">Reputation <b class="reputation">10</b></div>
+    <div class="player-stat">Village visits <b class="visits">0</b></div>
+    <div class="player-stat">Pickups <b class="pickups">0 / 3</b></div>
   </aside>
   <aside class="status-card">
-    <span>DEMO SCOPE</span>
-    <div><b>IN</b> overland map, villages, villagers, pickups, zoom</div>
+    <span>PLAYABLE SCOPE</span>
+    <div><b>IN</b> movement, village visits, pickups, reputation</div>
     <div><b>OUT</b> combat, creation, gear, playbooks, death systems</div>
   </aside>
   <footer class="controls">
+    <button class="mode" type="button">Explore</button>
     <button class="play" type="button">Pause</button>
     <button class="sound" type="button">Sound off</button>
     <button class="fullscreen" type="button">Fullscreen</button>
@@ -71,8 +75,12 @@ const copy = hud.querySelector<HTMLElement>('.beat-copy p')!;
 const playButton = hud.querySelector<HTMLButtonElement>('.play')!;
 const soundButton = hud.querySelector<HTMLButtonElement>('.sound')!;
 const fullscreenButton = hud.querySelector<HTMLButtonElement>('.fullscreen')!;
+const modeButton = hud.querySelector<HTMLButtonElement>('.mode')!;
 const progress = hud.querySelector<HTMLElement>('.timeline i')!;
 const clock = hud.querySelector<HTMLElement>('.time')!;
+const reputationText = hud.querySelector<HTMLElement>('.reputation')!;
+const visitsText = hud.querySelector<HTMLElement>('.visits')!;
+const pickupsText = hud.querySelector<HTMLElement>('.pickups')!;
 
 const villages: Village[] = [
   { x: 0.22, y: 0.35, name: 'Briarwake', people: 19, kind: 'grain · pottery', color: '#efb65d' },
@@ -91,17 +99,51 @@ const people = Array.from({ length: 46 }, (_, i) => ({
   speed: 0.08 + prng.next() * 0.12,
   color: ['#f6d39a', '#f6a5ba', '#8de0d0', '#9bbff1'][i % 4]
 }));
+const pickups = [
+  { id: 'shrine', x: 0.40, y: 0.49, label: 'old shrine' },
+  { id: 'pear', x: 0.84, y: 0.58, label: 'wild pear' },
+  { id: 'waystone', x: 0.18, y: 0.59, label: 'waystone' }
+];
 
 let elapsed = 0;
 let paused = false;
 let soundOn = false;
 let previous = performance.now();
 let activeBeat = -1;
+let mode: 'watch' | 'explore' = 'watch';
+let hero = { x: 0.22, y: 0.35 };
+let target: { x: number; y: number } | null = null;
+let reputation = 10;
+let villageVisits = new Set<string>();
+let collectedPickups = new Set<string>();
+
+const keys = new Set<string>();
+
+modeButton.onclick = () => {
+  mode = mode === 'watch' ? 'explore' : 'watch';
+  paused = mode === 'explore';
+  modeButton.textContent = mode === 'watch' ? 'Explore' : 'Watch';
+  playButton.textContent = mode === 'explore' ? 'Restart watch' : 'Pause';
+  if (mode === 'explore') {
+    elapsed = 0;
+    target = null;
+    hero = { x: 0.22, y: 0.35 };
+  }
+};
 
 playButton.onclick = () => {
+  if (mode === 'explore') {
+    mode = 'watch';
+    modeButton.textContent = 'Explore';
+    paused = false;
+    elapsed = 0;
+    playButton.textContent = 'Pause';
+    return;
+  }
   paused = !paused;
   playButton.textContent = paused ? 'Play' : 'Pause';
 };
+
 soundButton.onclick = () => {
   soundOn = !soundOn;
   soundButton.textContent = soundOn ? 'Sound on' : 'Sound off';
@@ -116,11 +158,31 @@ document.addEventListener('fullscreenchange', () => {
   fullscreenButton.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
 });
 window.addEventListener('keydown', (event) => {
+  keys.add(event.key.toLowerCase());
   if (event.code === 'Space') {
     event.preventDefault();
-    playButton.click();
+    if (mode === 'watch') playButton.click();
   }
   if (event.key.toLowerCase() === 'f') fullscreenButton.click();
+});
+window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (mode !== 'explore') {
+    modeButton.click();
+    return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const px = ((event.clientX - rect.left) / rect.width) * canvas.width;
+  const py = ((event.clientY - rect.top) / rect.height) * canvas.height;
+  const zoom = 0.78;
+  const focus = { x: 0.5, y: 0.52 };
+  target = {
+    x: ((px - canvas.width / 2) / zoom + focus.x * canvas.width) / canvas.width,
+    y: ((py - canvas.height / 2) / zoom + focus.y * canvas.height) / canvas.height
+  };
+  target.x = Math.max(0.08, Math.min(0.92, target.x));
+  target.y = Math.max(0.12, Math.min(0.86, target.y));
 });
 
 requestAnimationFrame(frame);
@@ -129,12 +191,70 @@ function frame(now: number) {
   const dt = Math.max(0, Math.min((now - previous) / 1000, 0.05));
   previous = now;
   if (!paused) elapsed = (elapsed + dt) % DURATION;
+  if (mode === 'explore') updateExplore(dt);
   updateHud();
   draw(elapsed);
   requestAnimationFrame(frame);
 }
 
+function updateExplore(dt: number) {
+  let dx = 0;
+  let dy = 0;
+  if (keys.has('w') || keys.has('arrowup')) dy -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) dy += 1;
+  if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) dx += 1;
+
+  if (dx !== 0 || dy !== 0) {
+    target = null;
+    const length = Math.hypot(dx, dy) || 1;
+    hero.x = Math.max(0.08, Math.min(0.92, hero.x + (dx / length) * dt * 0.14));
+    hero.y = Math.max(0.12, Math.min(0.86, hero.y + (dy / length) * dt * 0.14));
+  } else if (target) {
+    const dxTarget = target.x - hero.x;
+    const dyTarget = target.y - hero.y;
+    const distance = Math.hypot(dxTarget, dyTarget);
+    if (distance < 0.012) {
+      target = null;
+    } else {
+      const step = dt * 0.16;
+      hero.x += (dxTarget / distance) * Math.min(step, distance);
+      hero.y += (dyTarget / distance) * Math.min(step, distance);
+    }
+  }
+
+  villages.forEach((village) => {
+    if (Math.hypot(hero.x - village.x, hero.y - village.y) < 0.07 && !villageVisits.has(village.name)) {
+      villageVisits.add(village.name);
+      reputation += 3;
+      synth.click();
+    }
+  });
+  pickups.forEach((pickup) => {
+    if (!collectedPickups.has(pickup.id) && Math.hypot(hero.x - pickup.x, hero.y - pickup.y) < 0.035) {
+      collectedPickups.add(pickup.id);
+      reputation += 5;
+      synth.dieRoll();
+    }
+  });
+
+  reputationText.textContent = String(reputation);
+  visitsText.textContent = String(villageVisits.size);
+  pickupsText.textContent = `${collectedPickups.size} / ${pickups.length}`;
+}
+
 function updateHud() {
+  if (mode === 'explore') {
+    chapter.textContent = 'EXPLORE // OVERLAND';
+    title.textContent = 'Choose a path.';
+    copy.textContent = 'Click the map or use WASD / arrow keys. Visit villages and reach the three field pickups.';
+    clock.textContent = `${villageVisits.size} villages · ${collectedPickups.size} pickups`;
+    progress.style.width = `${((villageVisits.size + collectedPickups.size) / 8) * 100}%`;
+    reputationText.textContent = String(reputation);
+    visitsText.textContent = String(villageVisits.size);
+    pickupsText.textContent = `${collectedPickups.size} / ${pickups.length}`;
+    return;
+  }
   const beatIndex = beats.findIndex((beat) => elapsed >= beat.start && elapsed < beat.end);
   if (beatIndex !== activeBeat) {
     activeBeat = beatIndex;
@@ -154,10 +274,18 @@ function draw(t: number) {
   drawPlexus(t, w, h);
 
   const zoomBeat = beatAt(t);
-  const zoom = zoomBeat < 5 ? 0.78 : zoomBeat === 5 ? 0.78 + smoothstep(75, 90, t) * 0.85 : 1.25 + smoothstep(90, 105, t) * 0.35;
-  const focus = zoomBeat < 5
+  const zoom = mode === 'explore'
+    ? 0.78
+    : zoomBeat < 5
+      ? 0.78
+      : zoomBeat === 5
+        ? 0.78 + smoothstep(75, 90, t) * 0.85
+        : 1.25 + smoothstep(90, 105, t) * 0.35;
+  const focus = mode === 'explore'
     ? { x: 0.5, y: 0.52 }
-    : { x: 0.63 - smoothstep(75, 90, t) * 0.05, y: 0.68 };
+    : zoomBeat < 5
+      ? { x: 0.5, y: 0.52 }
+      : { x: 0.63 - smoothstep(75, 90, t) * 0.05, y: 0.68 };
   ctx.save();
   ctx.translate(w / 2, h / 2);
   ctx.scale(zoom, zoom);
@@ -340,12 +468,9 @@ function drawPerson(x: number, y: number, color: string, angle: number) {
 }
 
 function drawPickups(t: number, w: number, h: number) {
-  const points = [
-    { x: w * 0.40, y: h * 0.49, label: 'old shrine' },
-    { x: w * 0.84, y: h * 0.58, label: 'wild pear' },
-    { x: w * 0.18, y: h * 0.59, label: 'waystone' }
-  ];
-  points.forEach((point, i) => {
+  pickups.forEach((pickup, i) => {
+    if (collectedPickups.has(pickup.id)) return;
+    const point = { x: pickup.x * w, y: pickup.y * h };
     ctx.save();
     ctx.translate(point.x, point.y + Math.sin(t * 2 + i) * 8);
     ctx.rotate(t * 0.12 + i);
@@ -365,6 +490,12 @@ function drawPickups(t: number, w: number, h: number) {
 }
 
 function drawHero(t: number, w: number, h: number) {
+  if (mode === 'explore') {
+    const x = hero.x * w;
+    const y = hero.y * h;
+    drawTetraHero(x, y - 62 + Math.sin(t * 3) * 5, t);
+    return;
+  }
   const route = [
     new Pointish(0.22, 0.35),
     new Pointish(0.48, 0.22),
@@ -379,8 +510,12 @@ function drawHero(t: number, w: number, h: number) {
   const mix = progress - index;
   const x = lerp(p.x, q.x, mix) * w;
   const y = lerp(p.y, q.y, mix) * h;
+  drawTetraHero(x, y - 62 + Math.sin(t * 3) * 5, t);
+}
+
+function drawTetraHero(x: number, y: number, t: number) {
   ctx.save();
-  ctx.translate(x, y - 62 + Math.sin(t * 3) * 5);
+  ctx.translate(x, y);
   ctx.rotate(t * 0.6);
   ctx.fillStyle = '#b8f1ff';
   ctx.strokeStyle = '#05060a';
