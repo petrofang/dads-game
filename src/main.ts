@@ -85,6 +85,7 @@ interface SaveData {
   designatedHeirType: 'retainer' | 'child' | null;
   capNotified: number;
   location: { x: number; y: number };
+  position: { x: number; y: number };
   factions: Faction[];
   villages: Village[];
   commanders: Commander[];
@@ -106,10 +107,13 @@ interface CombatState {
   source: string;
 }
 
-const ROWS = 13;
-const COLS = 18;
+const ROWS = 54;
+const COLS = 72;
 const MAX_COMMANDERS = 16;
 const SAVE_KEY = 'ember-atlas-command-cascade-v1';
+const TILE_W = 52;
+const TILE_H = 28;
+const PLAYER_SPEED = 5.2;
 
 const classPalette: Record<CommanderClass, string> = {
   Vanguard: '#f0b06e',
@@ -262,11 +266,10 @@ const q = <T extends HTMLElement>(selector: string) => shell.querySelector<T>(se
 
 let state = loadState();
 let world = createWorld(state.seed, state.villages, state.factions);
-let path: { x: number; y: number }[] = [];
+let moveTarget: { x: number; y: number } | null = null;
 let keys = new Set<string>();
 let eventOpen = false;
 let pulse = 0;
-let stepAccumulator = 0;
 let previous = performance.now();
 let combat: CombatState | null = null;
 let gesturePath: Array<{ x: number; y: number; t: number }> = [];
@@ -306,7 +309,7 @@ function bindUi() {
     localStorage.removeItem(SAVE_KEY);
     state = freshState();
     world = createWorld(state.seed, state.villages, state.factions);
-    path = [];
+    moveTarget = null;
     addLog('A new political map rises.');
     revealAround(state.location.x, state.location.y);
     save();
@@ -351,14 +354,9 @@ function frame(now: number) {
   previous = now;
   pulse += dt;
   stepCombat(dt);
-  stepAccumulator += dt;
   if (!eventOpen && state.alive) {
-    keyboardMove();
-    if (path.length > 0 && stepAccumulator > 0.17) {
-      stepAccumulator = 0;
-      const step = path.shift()!;
-      moveController(step.x, step.y);
-    }
+    keyboardMove(dt);
+    moveTowardTarget(dt);
   }
   draw();
   requestAnimationFrame(frame);
@@ -379,7 +377,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (key === 'r') runSeason();
 }
 
-function keyboardMove() {
+function keyboardMove(dt: number) {
   let dx = 0;
   let dy = 0;
   if (keys.has('w') || keys.has('arrowup')) dy -= 1;
@@ -387,11 +385,9 @@ function keyboardMove() {
   if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
   if (keys.has('d') || keys.has('arrowright')) dx += 1;
   if (!dx && !dy) return;
-  path = [];
-  if (stepAccumulator > 0.16) {
-    stepAccumulator = 0;
-    moveController(state.location.x + dx, state.location.y + dy);
-  }
+  moveTarget = null;
+  const len = Math.hypot(dx, dy) || 1;
+  moveController(state.position.x + (dx / len) * PLAYER_SPEED * dt, state.position.y + (dy / len) * PLAYER_SPEED * dt);
 }
 
 function handleCanvasClick(event: PointerEvent) {
@@ -404,21 +400,48 @@ function handleCanvasClick(event: PointerEvent) {
   for (const tile of world.tiles.flat()) {
     if (!tile.seen) continue;
     const point = tilePoint(tile.x, tile.y);
-    const score = Math.abs(point.x - mx) / 62 + Math.abs(point.y - my) / 34;
+    const score = Math.abs(point.x - mx) / TILE_W + Math.abs(point.y - my) / TILE_H;
     if (score < nearestScore) {
       nearest = tile;
       nearestScore = score;
     }
   }
   if (!nearest || nearestScore > 1.2) return;
-  path = findPath(state.location.x, state.location.y, nearest.x, nearest.y);
+  moveTarget = { x: nearest.x, y: nearest.y };
 }
 
-function moveController(x: number, y: number) {
+function moveTowardTarget(dt: number) {
+  if (!moveTarget) return;
+  const dx = moveTarget.x - state.position.x;
+  const dy = moveTarget.y - state.position.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.08) {
+    moveTarget = null;
+    return;
+  }
+  const step = Math.min(dist, PLAYER_SPEED * dt);
+  moveController(state.position.x + (dx / dist) * step, state.position.y + (dy / dist) * step);
+}
+
+function moveController(nextX: number, nextY: number) {
+  const x = clamp(nextX, 0, COLS - 1);
+  const y = clamp(nextY, 0, ROWS - 1);
+  const tile = world.tiles[Math.round(y)]?.[Math.round(x)];
+  if (!tile || !passable(tile)) {
+    moveTarget = null;
+    return;
+  }
+  state.position = { x, y };
+  syncControllerCell();
+}
+
+function syncControllerCell() {
+  const x = Math.round(state.position.x);
+  const y = Math.round(state.position.y);
+  if (state.location.x === x && state.location.y === y) return;
+  state.location = { x, y };
   const tile = world.tiles[y]?.[x];
   if (!tile) return;
-  if (!passable(tile)) return;
-  state.location = { x, y };
   revealAround(x, y);
   if (!state.discovered.includes(`${x},${y}`)) {
     state.discovered.push(`${x},${y}`);
@@ -1173,6 +1196,7 @@ function spawnHeir() {
   state.year += 1;
   state.alive = true;
   state.location = { x: 2, y: 10 };
+  state.position = { ...state.location };
   inherited.controller.location = { ...state.location };
   inherited.controller.age = inherited.startAge;
   state.grain = Math.max(5, Math.floor(state.grain * 0.7));
@@ -1194,7 +1218,7 @@ function spawnHeir() {
   if (state.children.length < 4) state.children.push(spawnChild(new PRNG(state.seed + state.year * 131), state.heir));
   q('#death').hidden = true;
   eventOpen = false;
-  path = [];
+  moveTarget = null;
   addLog(`Heir ${state.heir} took command: ${inherited.controller.name}.`);
   revealAround(state.location.x, state.location.y);
   updateUi();
@@ -1369,22 +1393,33 @@ function draw() {
 
 function drawBackground() {
   const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-  gradient.addColorStop(0, '#0a1727');
-  gradient.addColorStop(0.5, '#171126');
-  gradient.addColorStop(1, '#071e1c');
+  gradient.addColorStop(0, '#111d31');
+  gradient.addColorStop(0.45, '#1b1630');
+  gradient.addColorStop(1, '#0a2320');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (asset.diorama.complete) {
-    ctx.globalAlpha = 0.12;
+    ctx.globalAlpha = 0.22;
     ctx.drawImage(asset.diorama, 0, 0, canvas.width, canvas.height);
     ctx.globalAlpha = 1;
   }
-  for (let i = 0; i < 55; i += 1) {
-    const x = (i * 223 + pulse * (6 + (i % 3))) % canvas.width;
-    const y = (i * 139 + Math.sin(pulse + i) * 14) % canvas.height;
-    ctx.fillStyle = i % 2 ? '#7ec7be44' : '#9d70dc44';
-    const size = i % 6 === 0 ? 3 : 1.5;
+  for (let i = 0; i < 85; i += 1) {
+    const x = (i * 223 + pulse * (5 + (i % 4))) % canvas.width;
+    const y = (i * 139 + Math.sin(pulse * 0.8 + i) * 16) % canvas.height;
+    ctx.fillStyle = i % 2 ? '#7ec7be55' : '#9d70dc55';
+    const size = i % 6 === 0 ? 3.2 : 1.6;
     ctx.fillRect(x, y, size, size);
+  }
+  ctx.strokeStyle = '#7aa3a833';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i += 1) {
+    const ridgeY = canvas.height * (0.25 + i * 0.08) + Math.sin(pulse * 0.4 + i * 1.3) * 8;
+    ctx.beginPath();
+    ctx.moveTo(0, ridgeY);
+    for (let x = 0; x <= canvas.width; x += 60) {
+      ctx.lineTo(x, ridgeY + Math.sin(x * 0.01 + i) * (9 + i * 2));
+    }
+    ctx.stroke();
   }
 }
 
@@ -1402,7 +1437,7 @@ function drawTile(tile: Tile) {
     ridge: '#2b3940',
     water: '#1b4252'
   };
-  const near = Math.hypot(tile.x - state.location.x, tile.y - state.location.y) < 2.2;
+  const near = Math.hypot(tile.x - state.position.x, tile.y - state.position.y) < 2.5;
   drawDiamond(point.x, point.y, colors[tile.terrain], near ? '#a4cab888' : '#72897f44');
   if (tile.terrain === 'forest') drawTree(point.x, point.y, tile.tone);
   if (tile.terrain === 'field') drawField(point.x, point.y);
@@ -1412,14 +1447,16 @@ function drawTile(tile: Tile) {
 }
 
 function drawDiamond(x: number, y: number, fill: string, stroke: string) {
+  const hx = TILE_W + 2;
+  const hy = TILE_H + 4;
   ctx.fillStyle = fill;
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(x, y - 33);
-  ctx.lineTo(x + 60, y);
-  ctx.lineTo(x, y + 33);
-  ctx.lineTo(x - 60, y);
+  ctx.moveTo(x, y - hy);
+  ctx.lineTo(x + hx, y);
+  ctx.lineTo(x, y + hy);
+  ctx.lineTo(x - hx, y);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -1467,12 +1504,15 @@ function drawRidge(x: number, y: number) {
 }
 
 function drawWater(x: number, y: number) {
-  ctx.strokeStyle = '#5ab7ca66';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x - 26, y);
-  ctx.lineTo(x + 26, y);
-  ctx.stroke();
+  ctx.strokeStyle = '#5ab7ca88';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 3; i += 1) {
+    const wave = Math.sin(pulse * 4 + i + x * 0.01) * 4;
+    ctx.beginPath();
+    ctx.moveTo(x - 20, y - 6 + i * 6 + wave * 0.2);
+    ctx.lineTo(x + 20, y - 6 + i * 6 - wave * 0.2);
+    ctx.stroke();
+  }
 }
 
 function drawFactionLinks() {
@@ -1495,6 +1535,7 @@ function drawFactionLinks() {
 function drawVillages() {
   state.villages.forEach((village) => {
     if (!world.tiles[village.y][village.x].seen) return;
+    if (Math.hypot(village.x - state.position.x, village.y - state.position.y) > 18) return;
     const point = tilePoint(village.x, village.y);
     const faction = state.factions.find((entry) => entry.id === village.factionId);
     for (let i = 0; i < 6; i += 1) {
@@ -1529,9 +1570,11 @@ function drawHouse(x: number, y: number, color: string) {
 
 function drawCommanders() {
   state.commanders.forEach((commander) => {
-    const tile = world.tiles[commander.location.y]?.[commander.location.x];
+    const cx = commander.controller ? state.position.x : commander.location.x;
+    const cy = commander.controller ? state.position.y : commander.location.y;
+    const tile = world.tiles[Math.round(cy)]?.[Math.round(cx)];
     if (!tile?.seen) return;
-    const point = tilePoint(commander.location.x, commander.location.y);
+    const point = tilePoint(cx, cy);
     const main = commander.id === state.controllerId;
     const color = classPalette[commander.class];
     ctx.save();
@@ -1562,8 +1605,8 @@ function drawVignette() {
 }
 
 function revealAround(x: number, y: number) {
-  for (let yy = y - 2; yy <= y + 2; yy += 1) {
-    for (let xx = x - 2; xx <= x + 2; xx += 1) {
+  for (let yy = y - 3; yy <= y + 3; yy += 1) {
+    for (let xx = x - 3; xx <= x + 3; xx += 1) {
       if (world.tiles[yy]?.[xx]) world.tiles[yy][xx].seen = true;
     }
   }
@@ -1601,7 +1644,9 @@ function passable(tile: Tile) {
 }
 
 function tilePoint(x: number, y: number) {
-  return { x: 930 + (x - y) * 58, y: 165 + (x + y) * 32 };
+  const camX = canvas.width * 0.5 - (state.position.x - state.position.y) * TILE_W;
+  const camY = canvas.height * 0.34 - (state.position.x + state.position.y) * TILE_H;
+  return { x: camX + (x - y) * TILE_W, y: camY + (x + y) * TILE_H };
 }
 
 function villageAt(x: number, y: number) {
@@ -1701,14 +1746,8 @@ function freshState(): SaveData {
     { id: 'amber-throne', name: 'Amber Throne', relation: -5, influence: 50, color: '#f3b16f' },
     { id: 'veil-commons', name: 'Veil Commons', relation: 14, influence: 42, color: '#8ad9ad' }
   ];
-  const villages: Village[] = [
-    spawnVillage('briarwake', 'Briarwake', 2, 10, 'river-league', prng),
-    spawnVillage('orchard-fold', 'Orchard Fold', 5, 3, 'amber-throne', prng),
-    spawnVillage('grey-reed', 'Grey Reed', 9, 8, 'veil-commons', prng),
-    spawnVillage('millhollow', 'Millhollow', 12, 4, 'amber-throne', prng),
-    spawnVillage('tallow-end', 'Tallow End', 15, 9, 'river-league', prng),
-    spawnVillage('saint-vey', 'Saint Vey', 10, 11, 'veil-commons', prng)
-  ];
+  const villages = generateVillages(prng, factions);
+  const home = villages[0];
   const commanders: Commander[] = [
     spawnCommander(prng, {
       id: 'controller',
@@ -1718,8 +1757,8 @@ function freshState(): SaveData {
       controller: true,
       inCascade: true,
       factionId: null,
-      x: 2,
-      y: 10
+      x: home.x,
+      y: home.y
     })
   ];
   const presets: Array<{ name: string; class: CommanderClass; personality: Personality; factionId: string | null; inCascade?: boolean }> = [
@@ -1777,7 +1816,8 @@ function freshState(): SaveData {
     designatedHeirId: null,
     designatedHeirType: null,
     capNotified: 1,
-    location: { x: 2, y: 10 },
+    location: { x: home.x, y: home.y },
+    position: { x: home.x, y: home.y },
     factions,
     villages,
     commanders,
@@ -1787,6 +1827,24 @@ function freshState(): SaveData {
     log: ['Y1 · You begin alone. Build clout to unlock retainer slots.'],
     selectedCommanderId: 'controller'
   };
+}
+
+function generateVillages(prng: PRNG, factions: Faction[]) {
+  const names = ['Briarwake', 'Orchard Fold', 'Grey Reed', 'Millhollow', 'Tallow End', 'Saint Vey', 'Cinder Vale', 'Foxmere', 'Copper Fen'];
+  const villages: Village[] = [];
+  names.forEach((name, index) => {
+    let attempts = 0;
+    let x = 0;
+    let y = 0;
+    do {
+      x = prng.nextInt(4, COLS - 5);
+      y = prng.nextInt(4, ROWS - 5);
+      attempts += 1;
+    } while (attempts < 80 && villages.some((village) => Math.hypot(village.x - x, village.y - y) < 8));
+    const faction = factions[index % factions.length];
+    villages.push(spawnVillage(`village-${index}`, name, x, y, faction.id, prng));
+  });
+  return villages;
 }
 
 function spawnVillage(id: string, name: string, x: number, y: number, factionId: string, prng: PRNG): Village {
@@ -1911,6 +1969,9 @@ function loadState(): SaveData {
       age: typeof commander.age === 'number' ? commander.age : commander.controller ? merged.age : 32
     }));
     if (!Array.isArray(merged.children)) merged.children = [];
+    if (!merged.position || typeof merged.position.x !== 'number' || typeof merged.position.y !== 'number') {
+      merged.position = { x: merged.location.x, y: merged.location.y };
+    }
     const inCascadeCount = merged.commanders.filter((commander) => commander.controller || commander.inCascade).length;
     merged.cohortCap = clamp(typeof merged.cohortCap === 'number' ? merged.cohortCap : 1, 1, MAX_COMMANDERS);
     if (inCascadeCount > merged.cohortCap) merged.cohortCap = Math.min(MAX_COMMANDERS, inCascadeCount);

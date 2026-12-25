@@ -4,6 +4,9 @@ A playable **command-cascade roguelite** focused on a controller commander,
 faction politics, seasonal order resolution, morale/approval-driven disobedience,
 and up to 16 malleable commanders in one persistent seed.
 
+The overland now uses a **much larger world** with smooth camera-follow traversal:
+you run continuously across the map instead of hopping one rigid square at a time.
+
 The roguelite hook is a **solo start**: first run opens with only the controller.
 You unlock additional retainer slots by building clout (legacy, reputation, exploration)
 and through heir cycles.
