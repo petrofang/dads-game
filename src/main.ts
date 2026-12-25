@@ -1,680 +1,457 @@
 import './style.css';
 import { ChiptuneSynth } from './audio/synth';
-import { runCascade } from './sim/commander';
-import { defaultPlaybook } from './sim/playbook';
 import { PRNG } from './sim/prng';
-import { resolveQuiz } from './sim/quiz';
-import { resolveStrikeZone } from './sim/strikeAtlas';
-import { advanceHeir, createDefaultState, loadState, saveState, tickLife } from './sim/world';
-import type { Commander, SaveState } from './types';
+
+type Point = { x: number; y: number };
+type Village = Point & { name: string; people: number; kind: string; color: string };
+
+const DURATION = 120;
+const beats = [
+  { start: 0, end: 15, title: 'THE REALM OPENS', copy: 'A world built from a single, persistent seed.' },
+  { start: 15, end: 30, title: 'LIFE IN MOTION', copy: 'Roads, trade, work, and reputation emerge together.' },
+  { start: 30, end: 45, title: 'EVERY PLACE REMEMBERS', copy: 'Villages hold distinct balances, relationships, and needs.' },
+  { start: 45, end: 60, title: 'AN UNSEEN GIFT', copy: 'Explore the land. React naturally. Leave a mark.' },
+  { start: 60, end: 75, title: 'PEACE BUILDS LEGACY', copy: 'Small choices become a settlement’s long memory.' },
+  { start: 75, end: 90, title: 'CLOSER TO THE WORLD', copy: 'The same realm resolves from map to lane to doorway.' },
+  { start: 90, end: 105, title: 'ONE SEED, MANY LIVES', copy: 'A world persists while people, heirs, and stories change.' },
+  { start: 105, end: 120, title: 'OVERLAND MAP // FIRST SLICE', copy: 'Watch-only demo. No combat or life systems represented.' }
+] as const;
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing app root');
 
-const quizQuestions = [
-  'Do you favor precision over force?',
-  'Do you prefer fast decisions?',
-  'Do you enjoy rigid structure?',
-  'Do you trust spontaneous plans?',
-  'Do you value stable defense?',
-  'Do you seek adaptable roles?',
-  'Do you keep calm under pressure?',
-  'Do you like aggressive openings?'
+const synth = new ChiptuneSynth();
+const shell = document.createElement('main');
+shell.className = 'demo-shell';
+const canvas = document.createElement('canvas');
+canvas.className = 'world-canvas';
+canvas.width = 1920;
+canvas.height = 1080;
+const ctx = canvas.getContext('2d') ?? (() => {
+  throw new Error('2D canvas is unavailable');
+})();
+
+const hud = document.createElement('div');
+hud.className = 'hud';
+hud.innerHTML = `
+  <header class="brand">
+    <span class="eyebrow">WATCH-ONLY TECH DEMO</span>
+    <strong>One seed. A living realm.</strong>
+  </header>
+  <div class="beat-copy">
+    <span class="chapter"></span>
+    <h1></h1>
+    <p></p>
+  </div>
+  <aside class="seed-card">
+    <span>WORLD SEED</span>
+    <strong>ASH-7184</strong>
+    <i>persistent · reproducible · tradable</i>
+  </aside>
+  <aside class="status-card">
+    <span>DEMO SCOPE</span>
+    <div><b>IN</b> overland map, villages, villagers, pickups, zoom</div>
+    <div><b>OUT</b> combat, creation, gear, playbooks, death systems</div>
+  </aside>
+  <footer class="controls">
+    <button class="play" type="button">Pause</button>
+    <button class="sound" type="button">Sound off</button>
+    <button class="fullscreen" type="button">Fullscreen</button>
+    <div class="timeline"><i></i></div>
+    <span class="time">0:00 / 2:00</span>
+  </footer>
+`;
+
+shell.append(canvas, hud);
+app.replaceChildren(shell);
+
+const chapter = hud.querySelector<HTMLElement>('.chapter')!;
+const title = hud.querySelector<HTMLElement>('h1')!;
+const copy = hud.querySelector<HTMLElement>('.beat-copy p')!;
+const playButton = hud.querySelector<HTMLButtonElement>('.play')!;
+const soundButton = hud.querySelector<HTMLButtonElement>('.sound')!;
+const fullscreenButton = hud.querySelector<HTMLButtonElement>('.fullscreen')!;
+const progress = hud.querySelector<HTMLElement>('.timeline i')!;
+const clock = hud.querySelector<HTMLElement>('.time')!;
+
+const villages: Village[] = [
+  { x: 0.22, y: 0.35, name: 'Briarwake', people: 19, kind: 'grain · pottery', color: '#efb65d' },
+  { x: 0.48, y: 0.22, name: 'Orchard Fold', people: 31, kind: 'cider · cloth', color: '#df6f91' },
+  { x: 0.72, y: 0.40, name: 'Grey Reed', people: 23, kind: 'timber · medicine', color: '#68c9af' },
+  { x: 0.34, y: 0.70, name: 'Tallow End', people: 14, kind: 'wool · candles', color: '#a78de8' },
+  { x: 0.63, y: 0.74, name: 'Millhollow', people: 27, kind: 'stone · flour', color: '#6bb6e8' }
 ];
 
-const lockedSolids = ['Octahedron', 'Dodecahedron', 'Icosahedron', 'Sphere'];
-const synth = new ChiptuneSynth();
-let save: SaveState = loadState() ?? createDefaultState();
-let phase: 'quiz' | 'map' | 'playbook' | 'combat' | 'legacy' = 'quiz';
-let order: 'hold' | 'charge' | 'flank' = 'hold';
-let answers: boolean[] = [];
-let quizSummary = '';
-let selectedVillage = 0;
-let zoom: 'realm' | 'village' | 'street' = 'realm';
-let playbook = structuredClone(defaultPlaybook);
-let eventFeed: string[] = [];
-let selectedCommander = 0;
-let enemies = [30, 30, 30, 30];
-let hitStopScale = 1;
-let hitStopUntil = 0;
-let ageAccumulator = 0;
-let renderT = 0;
+const prng = new PRNG(7184);
+const stars = Array.from({ length: 75 }, () => ({ x: prng.next(), y: prng.next(), phase: prng.next() * 10 }));
+const people = Array.from({ length: 46 }, (_, i) => ({
+  village: i % villages.length,
+  angle: prng.next() * Math.PI * 2,
+  radius: 36 + prng.next() * 42,
+  speed: 0.08 + prng.next() * 0.12,
+  color: ['#f6d39a', '#f6a5ba', '#8de0d0', '#9bbff1'][i % 4]
+}));
 
-const panel = document.createElement('div');
-panel.className = 'panel';
-const viewport = document.createElement('canvas');
-viewport.width = 1080;
-viewport.height = 720;
-const context = viewport.getContext('2d');
-if (!context) throw new Error('No 2D context');
-const ctx: CanvasRenderingContext2D = context;
+let elapsed = 0;
+let paused = false;
+let soundOn = false;
+let previous = performance.now();
+let activeBeat = -1;
 
-app.append(panel, viewport);
-renderPanel();
-
-window.setInterval(() => saveState(save), 1500);
-window.addEventListener('beforeunload', () => saveState(save));
-window.addEventListener('pointerdown', () => synth.start(), { once: true });
-
-let last = performance.now();
-requestAnimationFrame(function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  update(dt);
-  draw();
-  requestAnimationFrame(loop);
+playButton.onclick = () => {
+  paused = !paused;
+  playButton.textContent = paused ? 'Play' : 'Pause';
+};
+soundButton.onclick = () => {
+  soundOn = !soundOn;
+  soundButton.textContent = soundOn ? 'Sound on' : 'Sound off';
+  if (soundOn) synth.start();
+  else synth.stop();
+};
+fullscreenButton.onclick = () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void shell.requestFullscreen();
+};
+document.addEventListener('fullscreenchange', () => {
+  fullscreenButton.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+});
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Space') {
+    event.preventDefault();
+    playButton.click();
+  }
+  if (event.key.toLowerCase() === 'f') fullscreenButton.click();
 });
 
-function update(dt: number) {
-  renderT += dt;
-  if (hitStopUntil > performance.now()) {
-    hitStopScale = 0.25;
-  } else {
-    hitStopScale = 1;
-  }
+requestAnimationFrame(frame);
 
-  if (phase !== 'legacy') {
-    const scaled = dt * hitStopScale;
-    ageAccumulator += (scaled * save.speed) / 120;
-    if (ageAccumulator >= 0.25) {
-      save.legacy = tickLife(save.legacy, ageAccumulator, new PRNG(save.seed.value + Math.floor(save.legacy.age * 100)));
-      ageAccumulator = 0;
-      if (!save.legacy.alive) {
-        phase = 'legacy';
-        eventFeed.unshift('☠️ Death marked on world seed');
-        renderPanel();
-      }
-    }
-  }
+function frame(now: number) {
+  const dt = Math.max(0, Math.min((now - previous) / 1000, 0.05));
+  previous = now;
+  if (!paused) elapsed = (elapsed + dt) % DURATION;
+  updateHud();
+  draw(elapsed);
+  requestAnimationFrame(frame);
 }
 
-function draw() {
-  drawPlexus();
-  if (phase === 'quiz') drawQuiz();
-  if (phase === 'map') drawMap();
-  if (phase === 'playbook') drawPlaybook();
-  if (phase === 'combat') drawCombat();
-  if (phase === 'legacy') drawLegacy();
+function updateHud() {
+  const beatIndex = beats.findIndex((beat) => elapsed >= beat.start && elapsed < beat.end);
+  if (beatIndex !== activeBeat) {
+    activeBeat = beatIndex;
+    const beat = beats[beatIndex];
+    chapter.textContent = `${String(beatIndex + 1).padStart(2, '0')} / 08`;
+    title.textContent = beat.title;
+    copy.textContent = beat.copy;
+  }
+  progress.style.width = `${(elapsed / DURATION) * 100}%`;
+  clock.textContent = `${formatTime(elapsed)} / 2:00`;
 }
 
-function drawPlexus() {
-  ctx.fillStyle = '#070711';
-  ctx.fillRect(0, 0, viewport.width, viewport.height);
-  for (let i = 0; i < 28; i += 1) {
-    const x = ((i * 193 + renderT * 40) % (viewport.width + 140)) - 70;
-    const y = ((i * 101 + renderT * 28) % (viewport.height + 160)) - 80;
-    ctx.globalAlpha = 0.14;
-    ctx.fillStyle = ['#7f5bd3', '#d349c4', '#38bdc8'][i % 3];
+function draw(t: number) {
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  drawPlexus(t, w, h);
+
+  const zoomBeat = beatAt(t);
+  const zoom = zoomBeat < 5 ? 0.78 : zoomBeat === 5 ? 0.78 + smoothstep(75, 90, t) * 0.85 : 1.25 + smoothstep(90, 105, t) * 0.35;
+  const focus = zoomBeat < 5
+    ? { x: 0.5, y: 0.52 }
+    : { x: 0.63 - smoothstep(75, 90, t) * 0.05, y: 0.68 };
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-focus.x * w, -focus.y * h);
+  drawTerrain(t, w, h);
+  drawRoads(w, h);
+  villages.forEach((village, i) => drawVillage(village, i, t, w, h));
+  drawPickups(t, w, h);
+  drawHero(t, w, h);
+  ctx.restore();
+
+  drawScanLines(w, h);
+  if (zoomBeat === 7) drawEndCard(w, h);
+}
+
+function drawPlexus(t: number, w: number, h: number) {
+  const gradient = ctx.createLinearGradient(0, 0, w, h);
+  gradient.addColorStop(0, '#09101e');
+  gradient.addColorStop(0.45, '#100c22');
+  gradient.addColorStop(1, '#071c20');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, w, h);
+  stars.forEach((star, i) => {
+    const x = ((star.x * w + t * (7 + (i % 3))) % w);
+    const y = ((star.y * h + Math.sin(t * 0.12 + star.phase) * 20 + t * 3) % h);
+    const radius = 1 + (i % 4) * 0.7;
+    ctx.fillStyle = i % 2 ? '#a855f7' : '#37d5c6';
+    ctx.globalAlpha = 0.28;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 70, y + 26);
-    ctx.lineTo(x + 20, y + 90);
-    ctx.closePath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
+  });
+  ctx.globalAlpha = 0.1;
+  ctx.strokeStyle = '#a78bfa';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < stars.length - 1; i += 3) {
+    const a = stars[i];
+    const b = stars[(i + 7) % stars.length];
+    ctx.beginPath();
+    ctx.moveTo(a.x * w, a.y * h);
+    ctx.lineTo(b.x * w, b.y * h);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
 
-function drawQuiz() {
-  ctx.strokeStyle = '#101010';
-  drawWireTetra(220, 350, 130, '#71e5ff');
-  drawWireCube(470, 340, 140, '#ffaa64');
-  ctx.fillStyle = '#d7e8ff';
-  ctx.fillText('Tetrahedron', 170, 500);
-  ctx.fillText('Cube', 430, 500);
-  lockedSolids.forEach((s, i) => {
-    ctx.globalAlpha = 0.35;
-    ctx.strokeStyle = '#8f8f8f';
-    ctx.strokeRect(700 + i * 90, 280, 70, 70);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#b9bbcc';
-    ctx.fillText(s, 690 + i * 90, 370);
+function drawTerrain(t: number, w: number, h: number) {
+  const yOffset = h * 0.07;
+  for (let y = -2; y < 15; y += 1) {
+    for (let x = -2; x < 20; x += 1) {
+      const px = x * 118 + (y % 2) * 59;
+      const py = yOffset + y * 76;
+      const wave = Math.sin(x * 1.7 + y * 2.4 + t * 0.08);
+      ctx.fillStyle = wave > 0.5 ? '#17362e' : wave < -0.5 ? '#172c3f' : '#203129';
+      ctx.globalAlpha = 0.82;
+      hexagon(px, py, 68);
+      ctx.fill();
+      ctx.strokeStyle = '#6f8b6d33';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawRoads(w: number, h: number) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#0a0d12';
+  ctx.lineWidth = 19;
+  connectVillages(w, h);
+  ctx.strokeStyle = '#b99b68';
+  ctx.lineWidth = 10;
+  ctx.setLineDash([2, 8]);
+  connectVillages(w, h);
+  ctx.setLineDash([]);
+}
+
+function connectVillages(w: number, h: number) {
+  ctx.beginPath();
+  ctx.moveTo(villages[0].x * w, villages[0].y * h);
+  ctx.quadraticCurveTo(w * 0.32, h * 0.18, villages[1].x * w, villages[1].y * h);
+  ctx.lineTo(villages[2].x * w, villages[2].y * h);
+  ctx.quadraticCurveTo(w * 0.72, h * 0.62, villages[4].x * w, villages[4].y * h);
+  ctx.lineTo(villages[3].x * w, villages[3].y * h);
+  ctx.lineTo(villages[0].x * w, villages[0].y * h);
+  ctx.stroke();
+}
+
+function drawVillage(village: Village, index: number, t: number, w: number, h: number) {
+  const x = village.x * w;
+  const y = village.y * h;
+  ctx.fillStyle = '#07080d';
+  ctx.globalAlpha = 0.48;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 18, 118, 58, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  for (let i = 0; i < 7; i += 1) {
+    const angle = (i / 7) * Math.PI * 2 + index;
+    const hx = x + Math.cos(angle) * (45 + (i % 2) * 22);
+    const hy = y + Math.sin(angle) * (24 + (i % 3) * 13);
+    drawHouse(hx, hy, village.color, 20 + (i % 3) * 5);
+  }
+  drawTower(x, y, village.color);
+  drawPeopleAtVillage(index, x, y, t);
+
+  ctx.textAlign = 'center';
+  ctx.font = '700 24px Georgia';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#080a0f';
+  ctx.strokeText(village.name, x, y + 105);
+  ctx.fillStyle = '#f3e5c6';
+  ctx.fillText(village.name, x, y + 105);
+  ctx.font = '500 13px monospace';
+  ctx.fillStyle = '#d5c7aa';
+  ctx.fillText(`${village.people} souls  ·  ${village.kind}`, x, y + 129);
+}
+
+function drawHouse(x: number, y: number, color: string, size: number) {
+  ctx.fillStyle = '#d0b788';
+  ctx.strokeStyle = '#08090d';
+  ctx.lineWidth = 5;
+  ctx.fillRect(x - size / 2, y - size / 3, size, size * 0.72);
+  ctx.strokeRect(x - size / 2, y - size / 3, size, size * 0.72);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.65, y - size / 3);
+  ctx.lineTo(x, y - size);
+  ctx.lineTo(x + size * 0.65, y - size / 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawTower(x: number, y: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#08090d';
+  ctx.lineWidth = 6;
+  ctx.fillRect(x - 14, y - 62, 28, 58);
+  ctx.strokeRect(x - 14, y - 62, 28, 58);
+  ctx.beginPath();
+  ctx.moveTo(x - 24, y - 62);
+  ctx.lineTo(x, y - 91);
+  ctx.lineTo(x + 24, y - 62);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawPeopleAtVillage(village: number, x: number, y: number, t: number) {
+  people.filter((person) => person.village === village).forEach((person) => {
+    const angle = person.angle + t * person.speed;
+    drawPerson(x + Math.cos(angle) * person.radius, y + 28 + Math.sin(angle) * person.radius * 0.45, person.color, angle);
   });
 }
 
-function drawMap() {
-  const tileSize = zoom === 'realm' ? 42 : zoom === 'village' ? 60 : 90;
-  const ox = 120;
-  const oy = 90;
-  for (let y = 0; y < 8; y += 1) {
-    for (let x = 0; x < 11; x += 1) {
-      ctx.fillStyle = (x + y) % 2 === 0 ? '#22314d' : '#1f2b40';
-      ctx.fillRect(ox + x * tileSize, oy + y * tileSize, tileSize - 2, tileSize - 2);
-    }
-  }
+function drawPerson(x: number, y: number, color: string, angle: number) {
+  ctx.strokeStyle = '#05060a';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + Math.cos(angle) * 5, y + 10);
+  ctx.moveTo(x, y + 3);
+  ctx.lineTo(x - 6, y + 2 + Math.sin(angle) * 2);
+  ctx.moveTo(x, y + 3);
+  ctx.lineTo(x + 6, y + 2 - Math.sin(angle) * 2);
+  ctx.moveTo(x, y + 10);
+  ctx.lineTo(x - 4, y + 17);
+  ctx.moveTo(x, y + 10);
+  ctx.lineTo(x + 4, y + 17);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y - 4, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
 
-  save.seed.villages.forEach((v, i) => {
-    const vx = ox + v.x * 10 * tileSize * 0.8;
-    const vy = oy + v.y * 7 * tileSize * 0.8;
-    ctx.strokeStyle = '#101010';
-    ctx.lineWidth = 3;
-    ctx.fillStyle = i === selectedVillage ? '#f3a5ff' : '#76dcff';
+function drawPickups(t: number, w: number, h: number) {
+  const points = [
+    { x: w * 0.40, y: h * 0.49, label: 'old shrine' },
+    { x: w * 0.84, y: h * 0.58, label: 'wild pear' },
+    { x: w * 0.18, y: h * 0.59, label: 'waystone' }
+  ];
+  points.forEach((point, i) => {
+    ctx.save();
+    ctx.translate(point.x, point.y + Math.sin(t * 2 + i) * 8);
+    ctx.rotate(t * 0.12 + i);
+    ctx.fillStyle = i === 1 ? '#8be8a0' : '#f1cf77';
+    ctx.strokeStyle = '#08090d';
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(vx, vy, 12, 0, Math.PI * 2);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(13, 0);
+    ctx.lineTo(0, 13);
+    ctx.lineTo(-13, 0);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
   });
-
-  if (zoom !== 'realm') drawSpidergram(save.seed.villages[selectedVillage].resources, 840, 220);
 }
 
-function drawPlaybook() {
-  ctx.strokeStyle = '#d9eeff';
-  ctx.strokeRect(130, 120, 520, 360);
+function drawHero(t: number, w: number, h: number) {
+  const route = [
+    new Pointish(0.22, 0.35),
+    new Pointish(0.48, 0.22),
+    new Pointish(0.72, 0.40),
+    new Pointish(0.63, 0.74),
+    new Pointish(0.34, 0.70)
+  ];
+  const progress = (Math.min(t, 104) / 104) * (route.length - 1);
+  const index = Math.floor(progress);
+  const p = route[index];
+  const q = route[Math.min(index + 1, route.length - 1)];
+  const mix = progress - index;
+  const x = lerp(p.x, q.x, mix) * w;
+  const y = lerp(p.y, q.y, mix) * h;
+  ctx.save();
+  ctx.translate(x, y - 62 + Math.sin(t * 3) * 5);
+  ctx.rotate(t * 0.6);
+  ctx.fillStyle = '#b8f1ff';
+  ctx.strokeStyle = '#05060a';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(0, -38);
+  ctx.lineTo(-32, 25);
+  ctx.lineTo(32, 25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#6ce6ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -38);
+  ctx.lineTo(0, 14);
+  ctx.lineTo(-32, 25);
+  ctx.moveTo(0, 14);
+  ctx.lineTo(32, 25);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawScanLines(w: number, h: number) {
+  ctx.fillStyle = '#00000012';
+  for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+}
+
+function drawEndCard(w: number, h: number) {
+  const alpha = smoothstep(105, 110, elapsed);
+  ctx.fillStyle = `rgba(3, 4, 8, ${alpha * 0.82})`;
+  ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = `rgba(244, 235, 208, ${alpha})`;
+  ctx.font = '700 72px Georgia';
+  ctx.fillText('The map is the game.', w / 2, h * 0.47);
+  ctx.font = '400 23px monospace';
+  ctx.fillStyle = `rgba(160, 213, 205, ${alpha})`;
+  ctx.fillText('OVERLAND PROTOTYPE  //  SEED ASH-7184', w / 2, h * 0.54);
+}
+
+function hexagon(x: number, y: number, radius: number) {
+  ctx.beginPath();
   for (let i = 0; i < 6; i += 1) {
-    const y = 155 + i * 55;
-    ctx.fillStyle = i === playbook.selectedPlay ? '#f3a5ff' : '#b9dcff';
-    ctx.fillText(`${playbook.plays[i].name} A${playbook.plays[i].aggression} T${playbook.plays[i].timing} S${playbook.plays[i].spacing}`, 160, y);
-    ctx.strokeStyle = '#4f5f8c';
-    ctx.beginPath();
-    ctx.arc(390 + i * 28, 330, 10, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawCombat() {
-  for (let i = 0; i < enemies.length; i += 1) {
-    const x = 690 + i * 85;
-    const y = 280 + Math.sin(renderT * 3 + i) * 6;
-    drawStick(x, y, '#ffd6a8');
-    ctx.fillStyle = '#ffd6a8';
-    ctx.fillRect(x - 20, y - 70, enemies[i], 6);
-  }
-  for (let i = 0; i < save.commanders.length; i += 1) {
-    const x = 230 + i * 120;
-    const y = 430 + Math.sin(renderT * 2 + i) * 6;
-    drawStick(x, y, '#9de0ff');
-  }
-}
-
-function drawLegacy() {
-  ctx.fillStyle = '#d6dfff';
-  ctx.font = '24px sans-serif';
-  ctx.fillText('Legacy Transition', 110, 150);
-  ctx.font = '16px sans-serif';
-  ctx.fillText(`Deaths: ${save.seed.deaths} | Heir: ${save.seed.heirIndex}`, 110, 180);
-  ctx.fillText('World seed preserved with persistent villages and commander memory.', 110, 210);
-}
-
-function drawStick(x: number, y: number, fill: string) {
-  ctx.strokeStyle = '#0a0a0a';
-  ctx.lineWidth = 5;
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(x, y - 46, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x, y - 34);
-  ctx.lineTo(x, y + 18);
-  ctx.moveTo(x - 20, y - 8);
-  ctx.lineTo(x + 20, y - 8);
-  ctx.moveTo(x - 18, y + 42);
-  ctx.lineTo(x, y + 18);
-  ctx.lineTo(x + 18, y + 42);
-  ctx.stroke();
-}
-
-function drawSpidergram(values: number[], x: number, y: number) {
-  const r = 62;
-  ctx.strokeStyle = '#8fb6ff';
-  ctx.beginPath();
-  for (let i = 0; i < 5; i += 1) {
-    const ang = -Math.PI / 2 + (Math.PI * 2 * i) / 5;
-    const px = x + Math.cos(ang) * r;
-    const py = y + Math.sin(ang) * r;
+    const angle = Math.PI / 3 * i + Math.PI / 6;
+    const px = x + Math.cos(angle) * radius;
+    const py = y + Math.sin(angle) * radius;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(126,199,255,0.35)';
-  ctx.beginPath();
-  for (let i = 0; i < 5; i += 1) {
-    const rr = (r * values[i]) / 100;
-    const ang = -Math.PI / 2 + (Math.PI * 2 * i) / 5;
-    const px = x + Math.cos(ang) * rr;
-    const py = y + Math.sin(ang) * rr;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
 }
 
-function drawWireCube(x: number, y: number, s: number, color: string) {
-  ctx.strokeStyle = '#0a0a0a';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(x - s / 2, y - s / 2, s, s);
-  ctx.strokeRect(x - s / 2 + 30, y - s / 2 - 30, s, s);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x - s / 2, y - s / 2, s, s);
-  ctx.strokeRect(x - s / 2 + 30, y - s / 2 - 30, s, s);
-  [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([dx, dy]) => {
-    ctx.beginPath();
-    ctx.moveTo(x - s / 2 + dx * s, y - s / 2 + dy * s);
-    ctx.lineTo(x - s / 2 + 30 + dx * s, y - s / 2 - 30 + dy * s);
-    ctx.stroke();
-  });
+function beatAt(t: number) {
+  return Math.min(7, Math.floor(t / 15));
 }
 
-function drawWireTetra(x: number, y: number, s: number, color: string) {
-  const a = { x, y: y - s * 0.7 };
-  const b = { x: x - s * 0.6, y: y + s * 0.4 };
-  const c = { x: x + s * 0.6, y: y + s * 0.4 };
-  const d = { x, y: y + s * 0.9 };
-  ctx.strokeStyle = '#0a0a0a';
-  ctx.lineWidth = 4;
-  drawEdges([a, b, c, a, d, b, d, c]);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  drawEdges([a, b, c, a, d, b, d, c]);
+function smoothstep(a: number, b: number, value: number) {
+  const x = Math.max(0, Math.min(1, (value - a) / (b - a)));
+  return x * x * (3 - 2 * x);
 }
 
-function drawEdges(points: { x: number; y: number }[]) {
-  for (let i = 0; i < points.length - 1; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(points[i].x, points[i].y);
-    ctx.lineTo(points[i + 1].x, points[i + 1].y);
-    ctx.stroke();
-  }
+function lerp(a: number, b: number, amount: number) {
+  return a + (b - a) * amount;
 }
 
-function renderPanel() {
-  panel.innerHTML = '';
-
-  const title = document.createElement('h2');
-  title.textContent = 'Placeholder Final Name';
-  panel.append(title);
-
-  const life = document.createElement('div');
-  life.className = 'small';
-  life.textContent = `Age ${save.legacy.age.toFixed(2)} / ${save.legacy.maxAge} • Heir ${save.seed.heirIndex} • Deaths ${save.seed.deaths}`;
-  panel.append(life);
-
-  const speedRow = document.createElement('div');
-  speedRow.className = 'row';
-  const speedLabel = document.createElement('span');
-  speedLabel.textContent = 'Speed:';
-  speedRow.append(speedLabel);
-  [1, 0.33, 0.25].forEach((v) => {
-    const b = document.createElement('button');
-    b.textContent = `${v}x`;
-    b.disabled = save.speed === v;
-    b.onclick = () => {
-      save.speed = v as SaveState['speed'];
-      renderPanel();
-    };
-    speedRow.append(b);
-  });
-  const ff = document.createElement('button');
-  ff.textContent = 'Debug +5y';
-  ff.onclick = () => {
-    save.legacy = tickLife(save.legacy, 5, new PRNG(save.seed.value + Math.floor(save.legacy.age)));
-    if (!save.legacy.alive) phase = 'legacy';
-    renderPanel();
-  };
-  speedRow.append(ff);
-  panel.append(speedRow);
-
-  if (phase === 'quiz') renderQuizPanel();
-  if (phase === 'map') renderMapPanel();
-  if (phase === 'playbook') renderPlaybookPanel();
-  if (phase === 'combat') renderCombatPanel();
-  if (phase === 'legacy') renderLegacyPanel();
-
-  renderCommanderPanel();
-  renderEventFeed();
+function formatTime(seconds: number) {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-function renderQuizPanel() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = '8-Question Shape Quiz';
-  block.append(h);
-
-  const q = quizQuestions[answers.length];
-  const qText = document.createElement('div');
-  qText.textContent = q ?? 'Quiz complete';
-  block.append(qText);
-
-  const row = document.createElement('div');
-  row.className = 'row';
-  const yes = document.createElement('button');
-  yes.textContent = 'Tetrahedron vote';
-  yes.onclick = () => pushAnswer(true);
-  const no = document.createElement('button');
-  no.textContent = 'Cube vote';
-  no.onclick = () => pushAnswer(false);
-  yes.disabled = answers.length >= 8;
-  no.disabled = answers.length >= 8;
-  row.append(yes, no);
-
-  const submit = document.createElement('button');
-  submit.textContent = 'Resolve Quiz';
-  submit.disabled = answers.length !== 8;
-  submit.onclick = resolveQuizFlow;
-  row.append(submit);
-  block.append(row);
-
-  const s = document.createElement('div');
-  s.className = 'small';
-  s.textContent = quizSummary;
-  block.append(s);
-  panel.append(block);
-}
-
-function pushAnswer(answer: boolean) {
-  if (answers.length >= 8) return;
-  answers = [...answers, answer];
-  synth.click();
-  renderPanel();
-}
-
-function resolveQuizFlow() {
-  const result = resolveQuiz(answers, new PRNG(save.seed.value + save.seed.heirIndex));
-  if (result.tieBreakRoll !== undefined) {
-    let spin = 0;
-    const timer = window.setInterval(() => {
-      spin += 1;
-      const roll = ((spin + Math.floor(Math.random() * 10)) % 10) + 1;
-      quizSummary = `Tie 4-4. Fate d10 rolling... ${roll}`;
-      renderPanel();
-      synth.dieRoll();
-      if (spin > 10) {
-        clearInterval(timer);
-        quizSummary = `Tie 4-4 resolved by d10=${result.tieBreakRoll}. Chosen: ${result.chosen}.`;
-        phase = 'map';
-        renderPanel();
-      }
-    }, 90);
-    return;
-  }
-  quizSummary = `${result.chosen} selected (${result.tetrahedron}-${result.cube}).`;
-  phase = 'map';
-  renderPanel();
-}
-
-function renderMapPanel() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = 'Placeholder Map';
-  block.append(h);
-
-  const z = document.createElement('div');
-  z.className = 'row';
-  ['realm', 'village', 'street'].forEach((zv) => {
-    const b = document.createElement('button');
-    b.textContent = zv;
-    b.disabled = zoom === zv;
-    b.onclick = () => {
-      zoom = zv as typeof zoom;
-      renderPanel();
-    };
-    z.append(b);
-  });
-  block.append(z);
-
-  const villages = document.createElement('div');
-  villages.className = 'list';
-  save.seed.villages.forEach((v, i) => {
-    const b = document.createElement('button');
-    b.textContent = `${v.name}`;
-    b.onclick = () => {
-      selectedVillage = i;
-      renderPanel();
-    };
-    villages.append(b);
-  });
-  block.append(villages);
-
-  const toPlaybook = document.createElement('button');
-  toPlaybook.textContent = 'Enter Playbook';
-  toPlaybook.onclick = () => {
-    phase = 'playbook';
-    renderPanel();
-  };
-  block.append(toPlaybook);
-  panel.append(block);
-}
-
-function renderCommanderPanel() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = 'Commander Cascade';
-  block.append(h);
-
-  const pick = document.createElement('select');
-  save.commanders.forEach((c, i) => {
-    const option = document.createElement('option');
-    option.value = String(i);
-    option.textContent = `${c.id} (${c.approval})`;
-    pick.append(option);
-  });
-  pick.value = String(selectedCommander);
-  pick.onchange = () => {
-    selectedCommander = Number(pick.value);
-    renderPanel();
-  };
-  block.append(pick);
-
-  const orderRow = document.createElement('div');
-  orderRow.className = 'row';
-  ['hold', 'charge', 'flank'].forEach((o) => {
-    const b = document.createElement('button');
-    b.textContent = o;
-    b.disabled = order === o;
-    b.onclick = () => {
-      order = o as typeof order;
-      command(order);
-    };
-    orderRow.append(b);
-  });
-  block.append(orderRow);
-
-  const c = save.commanders[selectedCommander];
-  const stats = document.createElement('div');
-  stats.className = 'small';
-  stats.textContent = `${c.class} • ${c.personality} • approval ${c.approval} • morale ${c.morale} • pawns ${c.pawnCount}`;
-  block.append(stats);
-
-  renderGear(block, c);
-  panel.append(block);
-}
-
-function renderGear(root: HTMLElement, commander: Commander) {
-  const slots = document.createElement('div');
-  slots.className = 'list';
-  let holdTimer: number | null = null;
-
-  commander.gear.forEach((slot, idx) => {
-    const b = document.createElement('button');
-    b.textContent = `${slot.slot}: ${slot.item} ${slot.locked ? '🔒' : ''}${slot.cosmetic ? '✨' : ''}`;
-    b.onpointerdown = () => {
-      holdTimer = window.setTimeout(() => {
-        cycleGearMeta(commander, idx);
-        renderPanel();
-      }, 600);
-    };
-    b.onpointerup = () => {
-      if (holdTimer !== null) {
-        clearTimeout(holdTimer);
-        holdTimer = null;
-      }
-    };
-    b.onclick = () => {
-      if (slot.locked) return;
-      slot.item = slot.item === 'None' ? 'Starter Gear' : 'None';
-      renderPanel();
-    };
-    b.oncontextmenu = (e) => {
-      e.preventDefault();
-      cycleGearMeta(commander, idx);
-      renderPanel();
-    };
-    slots.append(b);
-  });
-  root.append(slots);
-
-  const packRow = document.createElement('div');
-  packRow.className = 'row';
-  const pack = document.createElement('span');
-  pack.textContent = 'Pack: 12 items';
-  const sell = document.createElement('button');
-  sell.textContent = 'Auto-sell junk';
-  sell.onclick = () => {
-    eventFeed.unshift('💰 Auto-sold low value junk by type/value filter');
-    renderPanel();
-  };
-  packRow.append(pack, sell);
-  root.append(packRow);
-}
-
-function cycleGearMeta(commander: Commander, idx: number) {
-  const slot = commander.gear[idx];
-  if (!slot.locked && !slot.cosmetic) slot.locked = true;
-  else if (slot.locked) {
-    slot.locked = false;
-    slot.cosmetic = true;
-  } else slot.cosmetic = false;
-}
-
-function command(nextOrder: typeof order) {
-  const win = Math.random() > 0.35;
-  const current = save.commanders[selectedCommander];
-  const { updated, event } = runCascade(current, nextOrder, win);
-  save.commanders[selectedCommander] = updated;
-  eventFeed.unshift(`${event.reasonIcon} ${event.commanderId} -> ${event.resultingAction} (${event.approvalDelta >= 0 ? '+' : ''}${event.approvalDelta})`);
-  if (!event.obeysOrder) {
-    eventFeed.unshift('❌ Disobedience: commander swapped to preferred action');
-  }
-  renderPanel();
-}
-
-function renderPlaybookPanel() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = 'Playbook (Auto-Battler)';
-  block.append(h);
-
-  playbook.plays.forEach((p, i) => {
-    const row = document.createElement('div');
-    row.className = 'row';
-    const pick = document.createElement('button');
-    pick.textContent = i === playbook.selectedPlay ? `✓ ${p.name}` : p.name;
-    pick.onclick = () => {
-      playbook.selectedPlay = i;
-      renderPanel();
-    };
-    row.append(pick);
-    ['aggression', 'timing', 'spacing'].forEach((k) => {
-      const input = document.createElement('input');
-      input.type = 'range';
-      input.min = '0';
-      input.max = '100';
-      input.value = String(p[k as keyof typeof p]);
-      input.oninput = () => {
-        (p as unknown as Record<string, number>)[k] = Number(input.value);
-      };
-      row.append(input);
-    });
-    block.append(row);
-  });
-
-  const begin = document.createElement('button');
-  begin.textContent = 'Begin Action Encounter';
-  begin.onclick = () => {
-    phase = 'combat';
-    renderPanel();
-  };
-  block.append(begin);
-
-  panel.append(block);
-}
-
-function renderCombatPanel() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = 'Action Layer (Manual Area Combat)';
-  block.append(h);
-
-  const strike = document.createElement('button');
-  strike.textContent = 'Heavy Strike';
-  strike.onclick = () => {
-    const prng = new PRNG(save.seed.value + Math.floor(renderT * 1000) + save.seed.deaths);
-    const target = prng.nextInt(0, enemies.length - 1);
-    const zone = resolveStrikeZone(prng.nextInt(1, 80));
-    const damage = zone === 'vitals' ? 12 : 7;
-    enemies[target] = Math.max(0, enemies[target] - damage);
-    if (zone === 'vitals') {
-      hitStopUntil = performance.now() + 220;
-    }
-    synth.hit();
-    eventFeed.unshift(`⚔️ ${zone} hit on enemy ${target + 1}; knockback arc applied`);
-    if (enemies.every((hp) => hp <= 0)) {
-      eventFeed.unshift('🏁 Encounter won. Return to map.');
-      phase = 'map';
-      enemies = [30, 30, 30, 30];
-    }
-    renderPanel();
-  };
-  block.append(strike);
-
-  const lose = document.createElement('button');
-  lose.textContent = 'Simulate Defeat';
-  lose.onclick = () => {
-    save.legacy = { ...save.legacy, alive: false };
-    phase = 'legacy';
-    renderPanel();
-  };
-  block.append(lose);
-
-  panel.append(block);
-}
-
-function renderLegacyPanel() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = 'Life / Death / Legacy';
-  block.append(h);
-  const p = document.createElement('div');
-  p.className = 'small';
-  p.textContent = 'Spawn new heir at age 18 in same deterministic world seed.';
-  block.append(p);
-
-  const next = document.createElement('button');
-  next.textContent = 'Spawn Heir';
-  next.onclick = () => {
-    save.seed = advanceHeir(save.seed);
-    save.legacy = { ...save.legacy, age: 18, alive: true };
-    phase = 'map';
-    eventFeed.unshift('🧬 New heir entered existing world seed state');
-    renderPanel();
-  };
-  block.append(next);
-  panel.append(block);
-}
-
-function renderEventFeed() {
-  const block = document.createElement('div');
-  block.className = 'panel';
-  const h = document.createElement('h3');
-  h.textContent = 'Icon Event Feed';
-  block.append(h);
-  const list = document.createElement('div');
-  list.className = 'list small';
-  eventFeed.slice(0, 8).forEach((e) => {
-    const item = document.createElement('div');
-    item.textContent = e;
-    list.append(item);
-  });
-  block.append(list);
-  panel.append(block);
+class Pointish implements Point {
+  constructor(public x: number, public y: number) {}
 }
