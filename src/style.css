@@ -1,0 +1,63 @@
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #eef;
+  background: #070711;
+}
+
+body {
+  margin: 0;
+}
+
+#app {
+  display: grid;
+  grid-template-columns: minmax(290px, 360px) 1fr;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.panel {
+  background: rgba(15, 16, 29, 0.95);
+  border: 1px solid #2e2f52;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+button,
+select,
+input {
+  background: #1a1c36;
+  color: #eef;
+  border: 1px solid #43487f;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+canvas {
+  width: 100%;
+  height: calc(100vh - 24px);
+  background: #05050d;
+  border-radius: 12px;
+  border: 1px solid #2d2f4a;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.small {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.list {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
