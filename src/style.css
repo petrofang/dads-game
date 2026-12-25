@@ -498,6 +498,32 @@ html {
   animation: slideUp 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+.modal article p {
+  line-height: 1.6;
+  margin: 12px 0;
+}
+
+.modal article ul,
+.modal article ol {
+  line-height: 1.8;
+  color: var(--text-primary);
+}
+
+.modal article li {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.modal article strong {
+  color: var(--accent-secondary);
+  font-weight: bold;
+}
+
+.modal article em {
+  color: var(--accent-primary);
+  font-style: italic;
+}
+
 @keyframes slideUp {
   from {
     transform: translateY(40px);

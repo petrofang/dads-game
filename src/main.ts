@@ -94,6 +94,7 @@ interface SaveData {
   alive: boolean;
   log: string[];
   selectedCommanderId: string | null;
+  firstTime?: boolean;
 }
 
 interface CombatState {
@@ -302,6 +303,14 @@ const spellCtx = spellPad.getContext('2d') ?? (() => {
 bindUi();
 revealAround(state.location.x, state.location.y);
 updateUi();
+
+// Show onboarding on first playthrough
+if (state.firstTime) {
+  showOnboarding();
+  state.firstTime = false;
+  save();
+}
+
 requestAnimationFrame(frame);
 
 function bindUi() {
@@ -1742,6 +1751,37 @@ function createWorld(seed: number, villages: Village[], factions: Faction[]) {
   return { tiles };
 }
 
+function showOnboarding() {
+  const modal = q<HTMLElement>('#modal');
+  const title = q<HTMLElement>('#modalTitle');
+  const copy = q<HTMLElement>('#modalCopy');
+  const choices = q<HTMLElement>('#modalChoices');
+  
+  title.textContent = 'Welcome, Commander';
+  copy.innerHTML = `
+    <p>You begin alone in a procedural world, with one life to build a legacy.</p>
+    <p><strong>Goal:</strong> Build your approval and reputation. When you die, your heir continues your work in the same world.</p>
+    <p><strong>How to Play:</strong></p>
+    <ul style="margin: 8px 0; padding-left: 16px;">
+      <li>Click tiles to move across the overland map</li>
+      <li>Tap the bottom menu icons to view your life, commanders, politics, and log</li>
+      <li>Visit villages to negotiate resources and recruit roaming commanders</li>
+      <li>Use "Run season" to resolve all commander orders</li>
+      <li>When age reaches 70, start your heir's journey</li>
+    </ul>
+    <p><em>You will die. That's not failure—that's how legends are built.</em></p>
+  `;
+  
+  choices.innerHTML = '<button class="primary" id="startGame" style="width: 100%; padding: 12px;">Start Your Journey</button>';
+  q<HTMLButtonElement>('#startGame').onclick = () => {
+    modal.hidden = true;
+    eventOpen = false;
+  };
+  
+  modal.hidden = false;
+  eventOpen = true;
+}
+
 function freshState(): SaveData {
   const seed = Math.floor(10000 + Math.random() * 89999);
   const prng = new PRNG(seed);
@@ -1789,7 +1829,8 @@ function freshState(): SaveData {
       y: village.y
     }));
   });
-  while (commanders.length < 20) {
+  // Start with only 3-5 roaming commanders on first playthrough (simplified)
+  while (commanders.length < 5) {
     const x = prng.nextInt(1, COLS - 2);
     const y = prng.nextInt(1, ROWS - 2);
     commanders.push(spawnCommander(prng, {
@@ -1829,7 +1870,8 @@ function freshState(): SaveData {
     discovered: [],
     alive: true,
     log: ['Y1 · You begin alone. Build clout to unlock retainer slots.'],
-    selectedCommanderId: 'controller'
+    selectedCommanderId: 'controller',
+    firstTime: true
   };
 }
 
