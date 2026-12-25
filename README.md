@@ -1,9 +1,15 @@
 # Ember Atlas
 
-An endless overland roguelite playable in the browser.
+A playable life-and-legacy roguelite. This reset centers a persistent procedural
+realm, short human lives, village trust, discovered places, relics, and heir
+continuity rather than a static trailer or isolated map prototype.
 
-Explore a persistent procedural world, build bonds with villages, recover relics,
-manage stamina and supplies, and carry a growing legacy into the next heir.
+## Assets
+
+Place incoming game assets under `public/assets/` for direct browser use. The
+current repository includes:
+
+- `public/assets/intro-1min20-narration-music.mp3`
 
 ## Run
 
