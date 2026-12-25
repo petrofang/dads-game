@@ -2,591 +2,894 @@ import './style.css';
 import { ChiptuneSynth } from './audio/synth';
 import { PRNG } from './sim/prng';
 
-type Point = { x: number; y: number };
-type Village = Point & { name: string; people: number; kind: string; color: string };
+type Terrain = 'meadow' | 'forest' | 'field' | 'ruin' | 'peak' | 'water' | 'village';
+type Tile = { col: number; row: number; terrain: Terrain; variation: number; revealed: boolean };
+type GameState = {
+  seed: number;
+  col: number;
+  row: number;
+  age: number;
+  heir: number;
+  stamina: number;
+  maxStamina: number;
+  provisions: number;
+  timber: number;
+  relics: number;
+  reputation: number;
+  legacy: number;
+  moves: number;
+  bonds: number;
+  visited: string[];
+  discovered: string[];
+  villageBonds: Record<string, number>;
+  alive: boolean;
+};
+type Village = { name: string; need: 'provisions' | 'timber'; col: number; row: number; color: string };
+type EventChoice = { label: string; detail: string; apply: () => void };
 
-const DURATION = 120;
-const beats = [
-  { start: 0, end: 15, title: 'THE REALM OPENS', copy: 'A world built from a single, persistent seed.' },
-  { start: 15, end: 30, title: 'LIFE IN MOTION', copy: 'Roads, trade, work, and reputation emerge together.' },
-  { start: 30, end: 45, title: 'EVERY PLACE REMEMBERS', copy: 'Villages hold distinct balances, relationships, and needs.' },
-  { start: 45, end: 60, title: 'AN UNSEEN GIFT', copy: 'Explore the land. React naturally. Leave a mark.' },
-  { start: 60, end: 75, title: 'PEACE BUILDS LEGACY', copy: 'Small choices become a settlement’s long memory.' },
-  { start: 75, end: 90, title: 'CLOSER TO THE WORLD', copy: 'The same realm resolves from map to lane to doorway.' },
-  { start: 90, end: 105, title: 'ONE SEED, MANY LIVES', copy: 'A world persists while people, heirs, and stories change.' },
-  { start: 105, end: 120, title: 'OVERLAND MAP // FIRST SLICE', copy: 'Watch-only demo. No combat or life systems represented.' }
-] as const;
-
+const ROWS = 9;
+const COLS = 12;
+const SAVE_KEY = 'overland-legacy-save-v1';
+const synth = new ChiptuneSynth();
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing app root');
 
-const synth = new ChiptuneSynth();
 const shell = document.createElement('main');
-shell.className = 'demo-shell';
+shell.className = 'game-shell';
 const canvas = document.createElement('canvas');
+canvas.width = 1600;
+canvas.height = 960;
 canvas.className = 'world-canvas';
-canvas.width = 1920;
-canvas.height = 1080;
 const ctx = canvas.getContext('2d') ?? (() => {
-  throw new Error('2D canvas is unavailable');
+  throw new Error('2D canvas unavailable');
 })();
-
-const hud = document.createElement('div');
-hud.className = 'hud';
-hud.innerHTML = `
-  <header class="brand">
-    <span class="eyebrow">OVERLAND TECH DEMO</span>
-    <strong>One seed. A living realm.</strong>
+const ui = document.createElement('section');
+ui.className = 'ui-layer';
+ui.innerHTML = `
+  <header class="topbar">
+    <div class="identity">
+      <span>ENDLESS OVERLAND ROGUELITE</span>
+      <h1>Ember Atlas</h1>
+    </div>
+    <div class="seed">WORLD <strong class="seed-value"></strong></div>
+    <div class="top-actions">
+      <button class="sound" type="button">Sound</button>
+      <button class="fullscreen" type="button">Fullscreen</button>
+      <button class="reset" type="button">New world</button>
+    </div>
   </header>
-  <div class="beat-copy">
-    <span class="chapter"></span>
-    <h1></h1>
-    <p></p>
-  </div>
-  <aside class="seed-card">
-    <span>WORLD SEED</span>
-    <strong>ASH-7184</strong>
-    <i>persistent · reproducible · tradable</i>
-    <div class="player-stat">Reputation <b class="reputation">10</b></div>
-    <div class="player-stat">Village visits <b class="visits">0</b></div>
-    <div class="player-stat">Pickups <b class="pickups">0 / 3</b></div>
+  <aside class="stats">
+    <div class="portrait tetra"></div>
+    <div class="life">
+      <span>HEIR <b class="heir">1</b></span>
+      <strong><b class="age">18</b> / 70 YEARS</strong>
+      <i class="life-track"><span></span></i>
+    </div>
+    <div class="stat-grid">
+      <div><span>Stamina</span><b class="stamina">8 / 8</b></div>
+      <div><span>Provisions</span><b class="provisions">7</b></div>
+      <div><span>Timber</span><b class="timber">3</b></div>
+      <div><span>Relics</span><b class="relics">0</b></div>
+      <div><span>Reputation</span><b class="reputation">10</b></div>
+      <div><span>Legacy</span><b class="legacy">0</b></div>
+    </div>
   </aside>
-  <aside class="status-card">
-    <span>PLAYABLE SCOPE</span>
-    <div><b>IN</b> movement, village visits, pickups, reputation</div>
-    <div><b>OUT</b> combat, creation, gear, playbooks, death systems</div>
+  <aside class="quest-panel">
+    <span class="kicker">THE LONG MEMORY</span>
+    <h2>Build a legacy.</h2>
+    <p>Make this seed remember you. Every journey carries your legacy forward.</p>
+    <div class="goals">
+      <div><span>Earn 100 legacy</span><b class="legacy-goal">0 / 100</b><i><em class="legacy-progress"></em></i></div>
+      <div><span>Bind 5 villages</span><b class="bond-goal">0 / 5</b><i><em class="bond-progress"></em></i></div>
+      <div><span>Recover 4 relics</span><b class="relic-goal">0 / 4</b><i><em class="relic-progress"></em></i></div>
+    </div>
+    <div class="hint">CLICK A TILE TO TRAVEL<br>WASD / ARROWS TO STEP</div>
   </aside>
-  <footer class="controls">
-    <button class="mode" type="button">Explore</button>
-    <button class="play" type="button">Pause</button>
-    <button class="sound" type="button">Sound off</button>
-    <button class="fullscreen" type="button">Fullscreen</button>
-    <div class="timeline"><i></i></div>
-    <span class="time">0:00 / 2:00</span>
+  <section class="context-card">
+    <span class="tile-label">Briarwake</span>
+    <strong class="tile-title">A patient village</strong>
+    <p class="tile-copy">Click a nearby tile to begin.</p>
+  </section>
+  <section class="chronicle">
+    <span>CHRONICLE</span>
+    <div class="log"></div>
+  </section>
+  <footer class="game-controls">
+    <button class="camp primary" type="button">Make camp</button>
+    <button class="interact" type="button">Inspect</button>
+    <span class="control-help">Move: click / WASD · Camp: C · Interact: E</span>
   </footer>
+  <section class="event-modal" hidden>
+    <article>
+      <span class="event-kicker">A MOMENT IN THE REALM</span>
+      <h2></h2>
+      <p></p>
+      <div class="event-choices"></div>
+    </article>
+  </section>
+  <section class="victory" hidden>
+    <article>
+      <span>YOUR SEED REMEMBERS</span>
+      <h2>Legacy made.</h2>
+      <p>The realm now carries this life forward. Keep exploring, or begin an heir in the same evolving world.</p>
+      <button class="continue">Keep exploring</button>
+      <button class="new-heir">Begin an heir</button>
+    </article>
+  </section>
 `;
-
-shell.append(canvas, hud);
+shell.append(canvas, ui);
 app.replaceChildren(shell);
 
-const chapter = hud.querySelector<HTMLElement>('.chapter')!;
-const title = hud.querySelector<HTMLElement>('h1')!;
-const copy = hud.querySelector<HTMLElement>('.beat-copy p')!;
-const playButton = hud.querySelector<HTMLButtonElement>('.play')!;
-const soundButton = hud.querySelector<HTMLButtonElement>('.sound')!;
-const fullscreenButton = hud.querySelector<HTMLButtonElement>('.fullscreen')!;
-const modeButton = hud.querySelector<HTMLButtonElement>('.mode')!;
-const progress = hud.querySelector<HTMLElement>('.timeline i')!;
-const clock = hud.querySelector<HTMLElement>('.time')!;
-const reputationText = hud.querySelector<HTMLElement>('.reputation')!;
-const visitsText = hud.querySelector<HTMLElement>('.visits')!;
-const pickupsText = hud.querySelector<HTMLElement>('.pickups')!;
-
-const villages: Village[] = [
-  { x: 0.22, y: 0.35, name: 'Briarwake', people: 19, kind: 'grain · pottery', color: '#efb65d' },
-  { x: 0.48, y: 0.22, name: 'Orchard Fold', people: 31, kind: 'cider · cloth', color: '#df6f91' },
-  { x: 0.72, y: 0.40, name: 'Grey Reed', people: 23, kind: 'timber · medicine', color: '#68c9af' },
-  { x: 0.34, y: 0.70, name: 'Tallow End', people: 14, kind: 'wool · candles', color: '#a78de8' },
-  { x: 0.63, y: 0.74, name: 'Millhollow', people: 27, kind: 'stone · flour', color: '#6bb6e8' }
-];
-
-const prng = new PRNG(7184);
-const stars = Array.from({ length: 75 }, () => ({ x: prng.next(), y: prng.next(), phase: prng.next() * 10 }));
-const people = Array.from({ length: 46 }, (_, i) => ({
-  village: i % villages.length,
-  angle: prng.next() * Math.PI * 2,
-  radius: 36 + prng.next() * 42,
-  speed: 0.08 + prng.next() * 0.12,
-  color: ['#f6d39a', '#f6a5ba', '#8de0d0', '#9bbff1'][i % 4]
-}));
-const pickups = [
-  { id: 'shrine', x: 0.40, y: 0.49, label: 'old shrine' },
-  { id: 'pear', x: 0.84, y: 0.58, label: 'wild pear' },
-  { id: 'waystone', x: 0.18, y: 0.59, label: 'waystone' }
-];
-
-let elapsed = 0;
-let paused = false;
+const q = <T extends HTMLElement>(selector: string) => ui.querySelector<T>(selector)!;
+const eventModal = q<HTMLElement>('.event-modal');
+const victoryModal = q<HTMLElement>('.victory');
+let state = loadState();
+let world = createWorld(state.seed);
+let path: { col: number; row: number }[] = [];
+let moveTimer = 0;
+let cameraPulse = 0;
 let soundOn = false;
+let eventOpen = false;
+let completed = false;
 let previous = performance.now();
-let activeBeat = -1;
-let mode: 'watch' | 'explore' = 'watch';
-let hero = { x: 0.22, y: 0.35 };
-let target: { x: number; y: number } | null = null;
-let reputation = 10;
-let villageVisits = new Set<string>();
-let collectedPickups = new Set<string>();
 
-const keys = new Set<string>();
-
-modeButton.onclick = () => {
-  mode = mode === 'watch' ? 'explore' : 'watch';
-  paused = mode === 'explore';
-  modeButton.textContent = mode === 'watch' ? 'Explore' : 'Watch';
-  playButton.textContent = mode === 'explore' ? 'Restart watch' : 'Pause';
-  if (mode === 'explore') {
-    elapsed = 0;
-    target = null;
-    hero = { x: 0.22, y: 0.35 };
-  }
-};
-
-playButton.onclick = () => {
-  if (mode === 'explore') {
-    mode = 'watch';
-    modeButton.textContent = 'Explore';
-    paused = false;
-    elapsed = 0;
-    playButton.textContent = 'Pause';
-    return;
-  }
-  paused = !paused;
-  playButton.textContent = paused ? 'Play' : 'Pause';
-};
-
-soundButton.onclick = () => {
+q('.seed-value').textContent = String(state.seed);
+q<HTMLButtonElement>('.sound').onclick = () => {
   soundOn = !soundOn;
-  soundButton.textContent = soundOn ? 'Sound on' : 'Sound off';
+  q('.sound').textContent = soundOn ? 'Sound on' : 'Sound off';
   if (soundOn) synth.start();
   else synth.stop();
 };
-fullscreenButton.onclick = () => {
+q<HTMLButtonElement>('.fullscreen').onclick = () => {
   if (document.fullscreenElement) void document.exitFullscreen();
   else void shell.requestFullscreen();
 };
-document.addEventListener('fullscreenchange', () => {
-  fullscreenButton.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+q<HTMLButtonElement>('.reset').onclick = () => {
+  if (!window.confirm('Begin a new unique world? Your current legacy will be replaced.')) return;
+  localStorage.removeItem(SAVE_KEY);
+  state = freshState();
+  world = createWorld(state.seed);
+  path = [];
+  completed = false;
+  addLog('A new seed wakes beneath the stars.');
+  save();
+  updateUi();
+};
+q<HTMLButtonElement>('.camp').onclick = rest;
+q<HTMLButtonElement>('.interact').onclick = interactAtHero;
+q<HTMLButtonElement>('.continue').onclick = () => {
+  victoryModal.hidden = true;
+  completed = true;
+};
+q<HTMLButtonElement>('.new-heir').onclick = startHeir;
+
+canvas.addEventListener('pointermove', (event) => {
+  const tile = tileFromPointer(event);
+  updateContext(tile);
+  canvas.style.cursor = tile && isPassable(tile) ? 'crosshair' : 'default';
+});
+canvas.addEventListener('pointerdown', (event) => {
+  if (eventOpen || !state.alive) return;
+  const tile = tileFromPointer(event);
+  if (!tile || !isPassable(tile)) return;
+  path = findPath(state.col, state.row, tile.col, tile.row);
+  if (path.length === 0) nudge('No path from here.');
 });
 window.addEventListener('keydown', (event) => {
-  keys.add(event.key.toLowerCase());
-  if (event.code === 'Space') {
-    event.preventDefault();
-    if (mode === 'watch') playButton.click();
-  }
-  if (event.key.toLowerCase() === 'f') fullscreenButton.click();
-});
-window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
-
-canvas.addEventListener('pointerdown', (event) => {
-  if (mode !== 'explore') {
-    modeButton.click();
-    return;
-  }
-  const rect = canvas.getBoundingClientRect();
-  const px = ((event.clientX - rect.left) / rect.width) * canvas.width;
-  const py = ((event.clientY - rect.top) / rect.height) * canvas.height;
-  const zoom = 0.78;
-  const focus = { x: 0.5, y: 0.52 };
-  target = {
-    x: ((px - canvas.width / 2) / zoom + focus.x * canvas.width) / canvas.width,
-    y: ((py - canvas.height / 2) / zoom + focus.y * canvas.height) / canvas.height
+  if (eventOpen && event.key === 'Escape') return;
+  const key = event.key.toLowerCase();
+  const offsets: Record<string, [number, number]> = {
+    w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1],
+    a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0]
   };
-  target.x = Math.max(0.08, Math.min(0.92, target.x));
-  target.y = Math.max(0.12, Math.min(0.86, target.y));
+  if (offsets[key]) {
+    event.preventDefault();
+    const [dc, dr] = offsets[key];
+    moveTo(state.col + dc, state.row + dr);
+  } else if (key === 'c') rest();
+  else if (key === 'e') interactAtHero();
 });
+window.addEventListener('beforeunload', save);
 
 requestAnimationFrame(frame);
+addLog(`Heir ${state.heir} enters the same remembered realm at age ${state.age}.`);
+updateUi();
 
 function frame(now: number) {
-  const dt = Math.max(0, Math.min((now - previous) / 1000, 0.05));
+  const dt = Math.min((now - previous) / 1000, 0.05);
   previous = now;
-  if (!paused) elapsed = (elapsed + dt) % DURATION;
-  if (mode === 'explore') updateExplore(dt);
-  updateHud();
-  draw(elapsed);
+  cameraPulse += dt;
+  moveTimer += dt;
+  if (path.length > 0 && moveTimer >= 0.22 && !eventOpen && state.alive && state.stamina > 0) {
+    moveTimer = 0;
+    const next = path.shift()!;
+    enterTile(next.col, next.row);
+  }
+  draw(cameraPulse);
   requestAnimationFrame(frame);
 }
 
-function updateExplore(dt: number) {
-  let dx = 0;
-  let dy = 0;
-  if (keys.has('w') || keys.has('arrowup')) dy -= 1;
-  if (keys.has('s') || keys.has('arrowdown')) dy += 1;
-  if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
-  if (keys.has('d') || keys.has('arrowright')) dx += 1;
-
-  if (dx !== 0 || dy !== 0) {
-    target = null;
-    const length = Math.hypot(dx, dy) || 1;
-    hero.x = Math.max(0.08, Math.min(0.92, hero.x + (dx / length) * dt * 0.14));
-    hero.y = Math.max(0.12, Math.min(0.86, hero.y + (dy / length) * dt * 0.14));
-  } else if (target) {
-    const dxTarget = target.x - hero.x;
-    const dyTarget = target.y - hero.y;
-    const distance = Math.hypot(dxTarget, dyTarget);
-    if (distance < 0.012) {
-      target = null;
-    } else {
-      const step = dt * 0.16;
-      hero.x += (dxTarget / distance) * Math.min(step, distance);
-      hero.y += (dyTarget / distance) * Math.min(step, distance);
-    }
-  }
-
-  villages.forEach((village) => {
-    if (Math.hypot(hero.x - village.x, hero.y - village.y) < 0.07 && !villageVisits.has(village.name)) {
-      villageVisits.add(village.name);
-      reputation += 3;
-      synth.click();
-    }
-  });
-  pickups.forEach((pickup) => {
-    if (!collectedPickups.has(pickup.id) && Math.hypot(hero.x - pickup.x, hero.y - pickup.y) < 0.035) {
-      collectedPickups.add(pickup.id);
-      reputation += 5;
-      synth.dieRoll();
-    }
-  });
-
-  reputationText.textContent = String(reputation);
-  visitsText.textContent = String(villageVisits.size);
-  pickupsText.textContent = `${collectedPickups.size} / ${pickups.length}`;
+function moveTo(col: number, row: number) {
+  if (eventOpen || !state.alive) return;
+  const tile = tileAt(col, row);
+  if (!tile || !isPassable(tile)) return nudge('That edge of the realm cannot be crossed.');
+  path = findPath(state.col, state.row, col, row);
 }
 
-function updateHud() {
-  if (mode === 'explore') {
-    chapter.textContent = 'EXPLORE // OVERLAND';
-    title.textContent = 'Choose a path.';
-    copy.textContent = 'Click the map or use WASD / arrow keys. Visit villages and reach the three field pickups.';
-    clock.textContent = `${villageVisits.size} villages · ${collectedPickups.size} pickups`;
-    progress.style.width = `${((villageVisits.size + collectedPickups.size) / 8) * 100}%`;
-    reputationText.textContent = String(reputation);
-    visitsText.textContent = String(villageVisits.size);
-    pickupsText.textContent = `${collectedPickups.size} / ${pickups.length}`;
+function enterTile(col: number, row: number) {
+  if (state.stamina <= 0) {
+    path = [];
+    nudge('No stamina. Make camp to age a year and recover.');
     return;
   }
-  const beatIndex = beats.findIndex((beat) => elapsed >= beat.start && elapsed < beat.end);
-  if (beatIndex !== activeBeat) {
-    activeBeat = beatIndex;
-    const beat = beats[beatIndex];
-    chapter.textContent = `${String(beatIndex + 1).padStart(2, '0')} / 08`;
-    title.textContent = beat.title;
-    copy.textContent = beat.copy;
+  const tile = tileAt(col, row);
+  if (!tile || !isPassable(tile)) return;
+  state.col = col;
+  state.row = row;
+  state.stamina -= 1;
+  state.moves += 1;
+  const key = tileKey(tile);
+  const wasDiscovered = state.discovered.includes(key);
+  revealAround(col, row);
+  if (!wasDiscovered) {
+    state.discovered.push(key);
+    gainLegacy(2);
   }
-  progress.style.width = `${(elapsed / DURATION) * 100}%`;
-  clock.textContent = `${formatTime(elapsed)} / 2:00`;
+  if (!wasDiscovered) resolveTile(tile);
+  interactAtHero();
+  cameraPulse = 0;
+  save();
+  updateUi();
+  if (state.stamina === 0) nudge('Camp is your only way forward. Press C.');
+}
+
+function resolveTile(tile: Tile) {
+  switch (tile.terrain) {
+    case 'forest':
+      state.timber += 2;
+      addLog('Cut fallen timber without taking a living tree.');
+      break;
+    case 'field':
+      state.provisions += 2;
+      addLog('Gleaned two provisions from an open field.');
+      break;
+    case 'ruin':
+      state.relics += 1;
+      gainLegacy(8);
+      addLog('Recovered a relic from beneath the ivy.');
+      synth.dieRoll();
+      break;
+    case 'meadow':
+      if (tile.variation % 7 === 0) randomEvent();
+      break;
+  }
+}
+
+function interactAtHero() {
+  if (eventOpen || !state.alive) return;
+  const tile = tileAt(state.col, state.row);
+  if (!tile) return;
+  const village = villageAt(tile.col, tile.row);
+  if (village) return openVillage(village);
+  if (tile.terrain === 'ruin') {
+    openEvent('The sleeping archive', 'A geometric chamber opens under your hand. Its old voices offer a bargain.', [
+      { label: 'Study the marks', detail: '+6 legacy, -1 provision', apply: () => {
+        if (state.provisions < 1) return nudge('You need one provision to stay here.');
+        state.provisions -= 1;
+        gainLegacy(6);
+      } },
+      { label: 'Leave it untouched', detail: '+2 reputation', apply: () => { state.reputation += 2; } }
+    ]);
+  } else {
+    nudge(tileHint(tile).detail);
+  }
+}
+
+function openVillage(village: Village) {
+  const trust = state.villageBonds[village.name] ?? 0;
+  if (trust === 0) {
+    openEvent(village.name, `${village.name} keeps its own weather, griefs, and little victories. ${capitalize(village.need)} has been scarce this season.`, [
+      { label: `Share ${village.need}`, detail: `-2 ${village.need}, +1 bond, +12 legacy`, apply: () => {
+        const amount = state[village.need];
+        if (amount < 2) return nudge(`Bring 2 ${village.need} to form this bond.`);
+        state[village.need] -= 2;
+        bondVillage(village);
+      } },
+      { label: 'Offer your labor', detail: '-2 stamina, +1 bond, +8 legacy', apply: () => {
+        if (state.stamina < 2) return nudge('You are too tired to work. Make camp first.');
+        state.stamina -= 2;
+        state.villageBonds[village.name] = 1;
+        state.bonds += 1;
+        gainLegacy(8);
+        addLog(`${village.name} now counts you as a friend.`);
+      } },
+      { label: 'Listen, then leave', detail: '+2 reputation, no cost', apply: () => {
+        state.reputation += 2;
+        addLog(`You learned the names of three families in ${village.name}.`);
+      } }
+    ]);
+  } else {
+    openEvent(`${village.name} remembers`, 'People greet you by name. The village can trade, host, or send you toward something old.', [
+      { label: 'Trade materials', detail: '-2 timber, +3 provisions, +4 legacy', apply: () => {
+        if (state.timber < 2) return nudge('Bring 2 timber to trade.');
+        state.timber -= 2;
+        state.provisions += 3;
+        gainLegacy(4);
+      } },
+      { label: 'Tell a long story', detail: '-1 provision, +2 reputation, +6 legacy', apply: () => {
+        if (state.provisions < 1) return nudge('A story is better with supper.');
+        state.provisions -= 1;
+        state.reputation += 2;
+        gainLegacy(6);
+      } },
+      { label: 'Search together', detail: 'Reveal one hidden ruin and gain a relic', apply: () => {
+        if (state.villageBonds[village.name] >= 2) return nudge('This village has already shared its hidden place.');
+        const hidden = world.tiles.flat().find((candidate) => candidate.terrain === 'ruin' && !candidate.revealed);
+        if (hidden) revealAround(hidden.col, hidden.row);
+        state.villageBonds[village.name] = 2;
+        state.relics += 1;
+        gainLegacy(5);
+        addLog(`${village.name} shared a piece of its hidden memory.`);
+      } }
+    ]);
+  }
+}
+
+function bondVillage(village: Village) {
+  state.villageBonds[village.name] = 1;
+  state.bonds += 1;
+  state.reputation += 5;
+  gainLegacy(12);
+  addLog(`${village.name} raised a new mark in your name.`);
+}
+
+function randomEvent() {
+  const roll = (state.moves * 17 + state.seed) % 3;
+  if (roll === 0) {
+    openEvent('The forked road', 'Two travelers argue beside a fallen cart. One guards a family, one guards a cargo.', [
+      { label: 'Help move the cart', detail: '-1 stamina, +4 reputation, +5 legacy', apply: () => { state.stamina = Math.max(0, state.stamina - 1); state.reputation += 4; gainLegacy(5); } },
+      { label: 'Walk with the family', detail: '-1 provision, +8 legacy', apply: () => { state.provisions = Math.max(0, state.provisions - 1); gainLegacy(8); } }
+    ]);
+  } else if (roll === 1) {
+    openEvent('A white stag', 'It waits where the path enters the old trees, watching whether you chase or listen.', [
+      { label: 'Follow quietly', detail: '+1 relic, +1 bond progress, -2 stamina', apply: () => { state.relics += 1; state.stamina = Math.max(0, state.stamina - 2); gainLegacy(7); } },
+      { label: 'Let it pass', detail: '+3 reputation', apply: () => { state.reputation += 3; } }
+    ]);
+  }
+}
+
+function rest() {
+  if (eventOpen) return;
+  if (state.provisions <= 0) {
+    state.legacy = Math.max(0, state.legacy - 3);
+    state.reputation = Math.max(0, state.reputation - 2);
+    addLog('Hunger and exposure stripped a little from your name.');
+  } else {
+    state.provisions -= 1;
+    addLog('You made camp, ate, and listened to the dark.');
+  }
+  state.stamina = state.maxStamina;
+  state.age += 1;
+  state.maxStamina = Math.max(4, 8 - Math.floor((state.age - 45) / 5));
+  const illnessChance = Math.max(0, (state.age - 35) * 0.006);
+  if (state.age >= 70 || new PRNG(state.seed + state.moves * 97 + state.heir).next() < illnessChance) {
+    die();
+    return;
+  }
+  path = [];
+  save();
+  updateUi();
+}
+
+function die() {
+  state.alive = false;
+  gainLegacy(Math.floor(state.reputation / 2));
+  addLog(`Heir ${state.heir} died at ${state.age}. ${state.legacy} legacy remains.`);
+  openEvent('A life ends. The seed remains.', 'Your heir is gone, but the villages, relics, reputation, and legacy carry into the same world.', [
+    { label: 'Raise the next heir', detail: 'Keep legacy, bonds, and discoveries', apply: () => startHeir() }
+  ]);
+}
+
+function startHeir() {
+  state.heir += 1;
+  state.age = 18;
+  state.alive = true;
+  state.stamina = state.maxStamina = 8;
+  state.provisions = Math.max(5, Math.floor(state.provisions / 2));
+  state.timber = Math.max(2, Math.floor(state.timber / 2));
+  state.reputation = Math.max(5, Math.floor(state.reputation * 0.7));
+  state.col = 1;
+  state.row = 7;
+  path = [];
+  victoryModal.hidden = true;
+  addLog(`Heir ${state.heir} begins in the remembered world.`);
+  closeEvent();
+  save();
+  updateUi();
+}
+
+function openEvent(title: string, copy: string, choices: EventChoice[]) {
+  eventOpen = true;
+  path = [];
+  eventModal.hidden = false;
+  q<HTMLElement>('.event-modal h2').textContent = title;
+  q<HTMLElement>('.event-modal p').textContent = copy;
+  const holder = q<HTMLElement>('.event-choices');
+  holder.replaceChildren();
+  choices.forEach((choice) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.innerHTML = `<strong>${choice.label}</strong><span>${choice.detail}</span>`;
+    button.onclick = () => {
+      choice.apply();
+      closeEvent();
+      save();
+      updateUi();
+      checkVictory();
+    };
+    holder.append(button);
+  });
+}
+
+function closeEvent() {
+  eventOpen = false;
+  eventModal.hidden = true;
+}
+
+function updateUi() {
+  q('.seed-value').textContent = String(state.seed);
+  q('.heir').textContent = String(state.heir);
+  q('.age').textContent = String(state.age);
+  q('.stamina').textContent = `${state.stamina} / ${state.maxStamina}`;
+  q('.provisions').textContent = String(state.provisions);
+  q('.timber').textContent = String(state.timber);
+  q('.relics').textContent = String(state.relics);
+  q('.reputation').textContent = String(state.reputation);
+  q('.legacy').textContent = String(state.legacy);
+  q('.legacy-goal').textContent = `${Math.min(100, state.legacy)} / 100`;
+  q('.bond-goal').textContent = `${state.bonds} / 5`;
+  q('.relic-goal').textContent = `${Math.min(4, state.relics)} / 4`;
+  (q('.legacy-progress') as HTMLElement).style.width = `${Math.min(100, state.legacy)}%`;
+  (q('.bond-progress') as HTMLElement).style.width = `${Math.min(100, state.bonds * 20)}%`;
+  (q('.relic-progress') as HTMLElement).style.width = `${Math.min(100, state.relics * 25)}%`;
+  (q('.life-track span') as HTMLElement).style.width = `${Math.min(100, ((state.age - 18) / 52) * 100)}%`;
+  revealAround(state.col, state.row);
+  const tile = tileAt(state.col, state.row);
+  if (tile) updateContext(tile);
+  renderLog();
+  checkVictory();
+}
+
+function checkVictory() {
+  if (!completed && state.legacy >= 100 && state.bonds >= 5 && state.relics >= 4) {
+    victoryModal.hidden = false;
+    completed = true;
+  }
+}
+
+function gainLegacy(amount: number) {
+  state.legacy += amount;
+}
+
+function updateContext(tile: Tile | null) {
+  if (!tile || !tile.revealed) {
+    q('.tile-label').textContent = 'BEYOND THE KNOWN';
+    q('.tile-title').textContent = 'Unrevealed country';
+    q('.tile-copy').textContent = 'Travel toward this edge to learn what the seed remembers.';
+    return;
+  }
+  const hint = tileHint(tile);
+  q('.tile-label').textContent = `${tile.col + 1}.${tile.row + 1} // ${hint.label}`;
+  q('.tile-title').textContent = hint.title;
+  q('.tile-copy').textContent = hint.detail;
+}
+
+function tileHint(tile: Tile) {
+  const village = villageAt(tile.col, tile.row);
+  if (village) return { label: 'VILLAGE', title: village.name, detail: `${state.villageBonds[village.name] ? 'A known bond' : `Needs ${village.need}`} · Press E or click Inspect.` };
+  const hints: Record<Terrain, { label: string; title: string; detail: string }> = {
+    meadow: { label: 'OPEN GROUND', title: 'Quiet meadow', detail: 'Safe ground, occasional travelers, and a clear view.' },
+    forest: { label: 'FOREST', title: 'Old-growth wood', detail: 'First exploration yields 2 timber.' },
+    field: { label: 'HARVEST', title: 'Abandoned fields', detail: 'First exploration yields 2 provisions.' },
+    ruin: { label: 'RELIC SITE', title: 'Ivy-wrapped ruin', detail: 'First exploration yields a relic and 8 legacy.' },
+    peak: { label: 'HIGH PASS', title: 'Stone teeth', detail: 'Impassable from this lowland route.' },
+    water: { label: 'DEEP WATER', title: 'Black water', detail: 'No bridge reaches this far.' },
+    village: { label: 'VILLAGE', title: 'Village', detail: 'People live here.' }
+  };
+  return hints[tile.terrain];
 }
 
 function draw(t: number) {
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
-  drawPlexus(t, w, h);
-
-  const zoomBeat = beatAt(t);
-  const zoom = mode === 'explore'
-    ? 0.78
-    : zoomBeat < 5
-      ? 0.78
-      : zoomBeat === 5
-        ? 0.78 + smoothstep(75, 90, t) * 0.85
-        : 1.25 + smoothstep(90, 105, t) * 0.35;
-  const focus = mode === 'explore'
-    ? { x: 0.5, y: 0.52 }
-    : zoomBeat < 5
-      ? { x: 0.5, y: 0.52 }
-      : { x: 0.63 - smoothstep(75, 90, t) * 0.05, y: 0.68 };
-  ctx.save();
-  ctx.translate(w / 2, h / 2);
-  ctx.scale(zoom, zoom);
-  ctx.translate(-focus.x * w, -focus.y * h);
-  drawTerrain(t, w, h);
-  drawRoads(w, h);
-  villages.forEach((village, i) => drawVillage(village, i, t, w, h));
-  drawPickups(t, w, h);
-  drawHero(t, w, h);
-  ctx.restore();
-
-  drawScanLines(w, h);
-  if (zoomBeat === 7) drawEndCard(w, h);
+  ctx.fillStyle = '#071017';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawSky(t);
+  drawTiles(t);
+  drawRoutes();
+  drawVillages(t);
+  drawHero(t);
+  drawVignette();
 }
 
-function drawPlexus(t: number, w: number, h: number) {
-  const gradient = ctx.createLinearGradient(0, 0, w, h);
-  gradient.addColorStop(0, '#09101e');
-  gradient.addColorStop(0.45, '#100c22');
-  gradient.addColorStop(1, '#071c20');
+function drawSky(t: number) {
+  const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+  gradient.addColorStop(0, '#091827');
+  gradient.addColorStop(0.5, '#171026');
+  gradient.addColorStop(1, '#071e1b');
   ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, w, h);
-  stars.forEach((star, i) => {
-    const x = ((star.x * w + t * (7 + (i % 3))) % w);
-    const y = ((star.y * h + Math.sin(t * 0.12 + star.phase) * 20 + t * 3) % h);
-    const radius = 1 + (i % 4) * 0.7;
-    ctx.fillStyle = i % 2 ? '#a855f7' : '#37d5c6';
-    ctx.globalAlpha = 0.28;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fill();
-  });
-  ctx.globalAlpha = 0.1;
-  ctx.strokeStyle = '#a78bfa';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < stars.length - 1; i += 3) {
-    const a = stars[i];
-    const b = stars[(i + 7) % stars.length];
-    ctx.beginPath();
-    ctx.moveTo(a.x * w, a.y * h);
-    ctx.lineTo(b.x * w, b.y * h);
-    ctx.stroke();
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < 55; i += 1) {
+    const x = (i * 233 + t * (4 + i % 3)) % canvas.width;
+    const y = (i * 91 + Math.sin(t * 0.2 + i) * 8) % 760;
+    ctx.fillStyle = i % 2 ? '#9e68db55' : '#5cdbbd55';
+    ctx.fillRect(x, y, 2, 2);
   }
-  ctx.globalAlpha = 1;
 }
 
-function drawTerrain(t: number, w: number, h: number) {
-  const yOffset = h * 0.07;
-  for (let y = -2; y < 15; y += 1) {
-    for (let x = -2; x < 20; x += 1) {
-      const px = x * 118 + (y % 2) * 59;
-      const py = yOffset + y * 76;
-      const wave = Math.sin(x * 1.7 + y * 2.4 + t * 0.08);
-      ctx.fillStyle = wave > 0.5 ? '#17362e' : wave < -0.5 ? '#172c3f' : '#203129';
-      ctx.globalAlpha = 0.82;
-      hexagon(px, py, 68);
-      ctx.fill();
-      ctx.strokeStyle = '#6f8b6d33';
-      ctx.lineWidth = 1.5;
+function drawTiles(t: number) {
+  for (const tile of world.tiles.flat()) {
+    const point = tilePoint(tile.col, tile.row);
+    const dist = Math.hypot(tile.col - state.col, tile.row - state.row);
+    if (!tile.revealed) {
+      ctx.fillStyle = '#050a10';
+      diamond(point.x, point.y, '#090f17', '#1b2830');
+      continue;
+    }
+    const colors: Record<Terrain, string> = {
+      meadow: '#244331', forest: '#173d2e', field: '#4b4829', ruin: '#3c3445',
+      peak: '#26343c', water: '#173d4b', village: '#34402c'
+    };
+    diamond(point.x, point.y, colors[tile.terrain], dist < 2 ? '#6f887744' : '#50665f33');
+    if (tile.terrain === 'water') {
+      ctx.strokeStyle = '#4da6bd44';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(point.x - 22, point.y - 4);
+      ctx.lineTo(point.x + 22, point.y - 4);
       ctx.stroke();
+    } else if (tile.terrain === 'forest') {
+      drawTree(point.x, point.y, tile.variation);
+    } else if (tile.terrain === 'field') {
+      drawField(point.x, point.y);
+    } else if (tile.terrain === 'ruin') {
+      drawRuin(point.x, point.y, Math.sin(t + tile.variation) * 0.1);
+    } else if (tile.terrain === 'peak') {
+      drawPeak(point.x, point.y);
     }
   }
-  ctx.globalAlpha = 1;
+  path.forEach((step, i) => {
+    if (i > 8) return;
+    const point = tilePoint(step.col, step.row);
+    ctx.fillStyle = '#f4d98c88';
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
 }
 
-function drawRoads(w: number, h: number) {
+function drawRoutes() {
+  ctx.strokeStyle = '#c9ac7155';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([2, 10]);
   ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#0a0d12';
-  ctx.lineWidth = 19;
-  connectVillages(w, h);
-  ctx.strokeStyle = '#b99b68';
-  ctx.lineWidth = 10;
-  ctx.setLineDash([2, 8]);
-  connectVillages(w, h);
+  for (let i = 0; i < world.villages.length - 1; i += 1) {
+    const a = tilePoint(world.villages[i].col, world.villages[i].row);
+    const b = tilePoint(world.villages[i + 1].col, world.villages[i + 1].row);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
   ctx.setLineDash([]);
 }
 
-function connectVillages(w: number, h: number) {
-  ctx.beginPath();
-  ctx.moveTo(villages[0].x * w, villages[0].y * h);
-  ctx.quadraticCurveTo(w * 0.32, h * 0.18, villages[1].x * w, villages[1].y * h);
-  ctx.lineTo(villages[2].x * w, villages[2].y * h);
-  ctx.quadraticCurveTo(w * 0.72, h * 0.62, villages[4].x * w, villages[4].y * h);
-  ctx.lineTo(villages[3].x * w, villages[3].y * h);
-  ctx.lineTo(villages[0].x * w, villages[0].y * h);
-  ctx.stroke();
-}
-
-function drawVillage(village: Village, index: number, t: number, w: number, h: number) {
-  const x = village.x * w;
-  const y = village.y * h;
-  ctx.fillStyle = '#07080d';
-  ctx.globalAlpha = 0.48;
-  ctx.beginPath();
-  ctx.ellipse(x, y + 18, 118, 58, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  for (let i = 0; i < 7; i += 1) {
-    const angle = (i / 7) * Math.PI * 2 + index;
-    const hx = x + Math.cos(angle) * (45 + (i % 2) * 22);
-    const hy = y + Math.sin(angle) * (24 + (i % 3) * 13);
-    drawHouse(hx, hy, village.color, 20 + (i % 3) * 5);
-  }
-  drawTower(x, y, village.color);
-  drawPeopleAtVillage(index, x, y, t);
-
-  ctx.textAlign = 'center';
-  ctx.font = '700 24px Georgia';
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#080a0f';
-  ctx.strokeText(village.name, x, y + 105);
-  ctx.fillStyle = '#f3e5c6';
-  ctx.fillText(village.name, x, y + 105);
-  ctx.font = '500 13px monospace';
-  ctx.fillStyle = '#d5c7aa';
-  ctx.fillText(`${village.people} souls  ·  ${village.kind}`, x, y + 129);
-}
-
-function drawHouse(x: number, y: number, color: string, size: number) {
-  ctx.fillStyle = '#d0b788';
-  ctx.strokeStyle = '#08090d';
-  ctx.lineWidth = 5;
-  ctx.fillRect(x - size / 2, y - size / 3, size, size * 0.72);
-  ctx.strokeRect(x - size / 2, y - size / 3, size, size * 0.72);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x - size * 0.65, y - size / 3);
-  ctx.lineTo(x, y - size);
-  ctx.lineTo(x + size * 0.65, y - size / 3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
-function drawTower(x: number, y: number, color: string) {
-  ctx.fillStyle = color;
-  ctx.strokeStyle = '#08090d';
-  ctx.lineWidth = 6;
-  ctx.fillRect(x - 14, y - 62, 28, 58);
-  ctx.strokeRect(x - 14, y - 62, 28, 58);
-  ctx.beginPath();
-  ctx.moveTo(x - 24, y - 62);
-  ctx.lineTo(x, y - 91);
-  ctx.lineTo(x + 24, y - 62);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
-function drawPeopleAtVillage(village: number, x: number, y: number, t: number) {
-  people.filter((person) => person.village === village).forEach((person) => {
-    const angle = person.angle + t * person.speed;
-    drawPerson(x + Math.cos(angle) * person.radius, y + 28 + Math.sin(angle) * person.radius * 0.45, person.color, angle);
-  });
-}
-
-function drawPerson(x: number, y: number, color: string, angle: number) {
-  ctx.strokeStyle = '#05060a';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + Math.cos(angle) * 5, y + 10);
-  ctx.moveTo(x, y + 3);
-  ctx.lineTo(x - 6, y + 2 + Math.sin(angle) * 2);
-  ctx.moveTo(x, y + 3);
-  ctx.lineTo(x + 6, y + 2 - Math.sin(angle) * 2);
-  ctx.moveTo(x, y + 10);
-  ctx.lineTo(x - 4, y + 17);
-  ctx.moveTo(x, y + 10);
-  ctx.lineTo(x + 4, y + 17);
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(x, y - 4, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-}
-
-function drawPickups(t: number, w: number, h: number) {
-  pickups.forEach((pickup, i) => {
-    if (collectedPickups.has(pickup.id)) return;
-    const point = { x: pickup.x * w, y: pickup.y * h };
-    ctx.save();
-    ctx.translate(point.x, point.y + Math.sin(t * 2 + i) * 8);
-    ctx.rotate(t * 0.12 + i);
-    ctx.fillStyle = i === 1 ? '#8be8a0' : '#f1cf77';
-    ctx.strokeStyle = '#08090d';
-    ctx.lineWidth = 4;
+function drawVillages(t: number) {
+  world.villages.forEach((village, index) => {
+    const tile = tileAt(village.col, village.row);
+    if (!tile?.revealed) return;
+    const point = tilePoint(village.col, village.row);
+    const trust = state.villageBonds[village.name] ?? 0;
+    ctx.fillStyle = '#05070a';
+    ctx.globalAlpha = 0.45;
     ctx.beginPath();
-    ctx.moveTo(0, -13);
-    ctx.lineTo(13, 0);
-    ctx.lineTo(0, 13);
-    ctx.lineTo(-13, 0);
-    ctx.closePath();
+    ctx.ellipse(point.x, point.y + 8, 62, 25, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    ctx.globalAlpha = 1;
+    for (let h = 0; h < 5; h += 1) {
+      const angle = (h / 5) * Math.PI * 2 + index;
+      drawHouse(point.x + Math.cos(angle) * 30, point.y + Math.sin(angle) * 14, village.color);
+    }
+    if (trust) {
+      ctx.fillStyle = '#f4d98c';
+      ctx.font = '700 13px monospace';
+      ctx.fillText('◆', point.x + 43, point.y - 31 + Math.sin(t * 2) * 2);
+    }
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = '#05070a';
+    ctx.lineWidth = 5;
+    ctx.font = '700 18px Georgia';
+    ctx.strokeText(village.name, point.x, point.y + 58);
+    ctx.fillStyle = trust ? '#f7df97' : '#e8dfc5';
+    ctx.fillText(village.name, point.x, point.y + 58);
   });
 }
 
-function drawHero(t: number, w: number, h: number) {
-  if (mode === 'explore') {
-    const x = hero.x * w;
-    const y = hero.y * h;
-    drawTetraHero(x, y - 62 + Math.sin(t * 3) * 5, t);
-    return;
-  }
-  const route = [
-    new Pointish(0.22, 0.35),
-    new Pointish(0.48, 0.22),
-    new Pointish(0.72, 0.40),
-    new Pointish(0.63, 0.74),
-    new Pointish(0.34, 0.70)
-  ];
-  const progress = (Math.min(t, 104) / 104) * (route.length - 1);
-  const index = Math.floor(progress);
-  const p = route[index];
-  const q = route[Math.min(index + 1, route.length - 1)];
-  const mix = progress - index;
-  const x = lerp(p.x, q.x, mix) * w;
-  const y = lerp(p.y, q.y, mix) * h;
-  drawTetraHero(x, y - 62 + Math.sin(t * 3) * 5, t);
-}
-
-function drawTetraHero(x: number, y: number, t: number) {
+function drawHero(t: number) {
+  const point = tilePoint(state.col, state.row);
+  const y = point.y - 34 + Math.sin(t * 4) * 3;
   ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(t * 0.6);
-  ctx.fillStyle = '#b8f1ff';
-  ctx.strokeStyle = '#05060a';
-  ctx.lineWidth = 7;
+  ctx.translate(point.x, y);
+  ctx.rotate(t * 0.25);
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = '#79e6ff';
+  ctx.fillStyle = '#8ae8f4';
+  ctx.strokeStyle = '#071017';
+  ctx.lineWidth = 6;
   ctx.beginPath();
-  ctx.moveTo(0, -38);
-  ctx.lineTo(-32, 25);
-  ctx.lineTo(32, 25);
+  ctx.moveTo(0, -29);
+  ctx.lineTo(-27, 21);
+  ctx.lineTo(27, 21);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.strokeStyle = '#6ce6ff';
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#d8fbff';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(0, -38);
-  ctx.lineTo(0, 14);
-  ctx.lineTo(-32, 25);
-  ctx.moveTo(0, 14);
-  ctx.lineTo(32, 25);
+  ctx.moveTo(0, -29);
+  ctx.lineTo(0, 8);
+  ctx.lineTo(-27, 21);
+  ctx.moveTo(0, 8);
+  ctx.lineTo(27, 21);
   ctx.stroke();
   ctx.restore();
 }
 
-function drawScanLines(w: number, h: number) {
-  ctx.fillStyle = '#00000012';
-  for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+function drawVignette() {
+  const vignette = ctx.createRadialGradient(800, 470, 220, 800, 470, 900);
+  vignette.addColorStop(0, 'transparent');
+  vignette.addColorStop(1, '#02050ab0');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
-function drawEndCard(w: number, h: number) {
-  const alpha = smoothstep(105, 110, elapsed);
-  ctx.fillStyle = `rgba(3, 4, 8, ${alpha * 0.82})`;
-  ctx.fillRect(0, 0, w, h);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = `rgba(244, 235, 208, ${alpha})`;
-  ctx.font = '700 72px Georgia';
-  ctx.fillText('The map is the game.', w / 2, h * 0.47);
-  ctx.font = '400 23px monospace';
-  ctx.fillStyle = `rgba(160, 213, 205, ${alpha})`;
-  ctx.fillText('OVERLAND PROTOTYPE  //  SEED ASH-7184', w / 2, h * 0.54);
-}
-
-function hexagon(x: number, y: number, radius: number) {
+function diamond(x: number, y: number, fill: string, stroke: string) {
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const angle = Math.PI / 3 * i + Math.PI / 6;
-    const px = x + Math.cos(angle) * radius;
-    const py = y + Math.sin(angle) * radius;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
+  ctx.moveTo(x, y - 31);
+  ctx.lineTo(x + 55, y);
+  ctx.lineTo(x, y + 31);
+  ctx.lineTo(x - 55, y);
   ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 }
 
-function beatAt(t: number) {
-  return Math.min(7, Math.floor(t / 15));
+function drawTree(x: number, y: number, variation: number) {
+  for (let i = 0; i < 2; i += 1) {
+    ctx.strokeStyle = '#09120d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + (i - 0.5) * 18, y + 13);
+    ctx.lineTo(x + (i - 0.5) * 18, y - 20 - variation % 9);
+    ctx.stroke();
+    ctx.fillStyle = i ? '#276349' : '#33795a';
+    ctx.beginPath();
+    ctx.arc(x + (i - 0.5) * 18, y - 14 - variation % 9, 11, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
-function smoothstep(a: number, b: number, value: number) {
-  const x = Math.max(0, Math.min(1, (value - a) / (b - a)));
-  return x * x * (3 - 2 * x);
+function drawField(x: number, y: number) {
+  ctx.strokeStyle = '#d0ba6f66';
+  ctx.lineWidth = 2;
+  for (let i = -2; i <= 2; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(x + i * 9 - 13, y + 12);
+    ctx.lineTo(x + i * 9 + 13, y - 12);
+    ctx.stroke();
+  }
 }
 
-function lerp(a: number, b: number, amount: number) {
-  return a + (b - a) * amount;
+function drawRuin(x: number, y: number, glow: number) {
+  ctx.strokeStyle = `rgba(194, 154, 235, ${0.65 + glow})`;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x - 18, y - 18, 36, 28);
+  ctx.beginPath();
+  ctx.moveTo(x - 25, y - 18);
+  ctx.lineTo(x, y - 35);
+  ctx.lineTo(x + 25, y - 18);
+  ctx.stroke();
 }
 
-function formatTime(seconds: number) {
-  const s = Math.floor(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function drawPeak(x: number, y: number) {
+  ctx.fillStyle = '#47545a';
+  ctx.beginPath();
+  ctx.moveTo(x - 34, y + 14);
+  ctx.lineTo(x, y - 35);
+  ctx.lineTo(x + 34, y + 14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#adb9b8';
+  ctx.beginPath();
+  ctx.moveTo(x, y - 35);
+  ctx.lineTo(x + 11, y - 20);
+  ctx.lineTo(x - 9, y - 23);
+  ctx.closePath();
+  ctx.fill();
 }
 
-class Pointish implements Point {
-  constructor(public x: number, public y: number) {}
+function drawHouse(x: number, y: number, color: string) {
+  ctx.fillStyle = '#a88e64';
+  ctx.strokeStyle = '#080a0d';
+  ctx.lineWidth = 3;
+  ctx.fillRect(x - 8, y - 8, 16, 14);
+  ctx.strokeRect(x - 8, y - 8, 16, 14);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x - 11, y - 8);
+  ctx.lineTo(x, y - 20);
+  ctx.lineTo(x + 11, y - 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function createWorld(seed: number) {
+  const prng = new PRNG(seed);
+  const villages: Village[] = [
+    { name: 'Briarwake', need: 'provisions', col: 1, row: 7, color: '#efb65d' },
+    { name: 'Orchard Fold', need: 'timber', col: 3, row: 2, color: '#df6f91' },
+    { name: 'Grey Reed', need: 'provisions', col: 7, row: 1, color: '#68c9af' },
+    { name: 'Millhollow', need: 'timber', col: 9, row: 5, color: '#6bb6e8' },
+    { name: 'Tallow End', need: 'provisions', col: 5, row: 7, color: '#a78de8' },
+    { name: 'Saint Vey', need: 'timber', col: 10, row: 8, color: '#d9d36e' }
+  ];
+  const tiles: Tile[][] = Array.from({ length: ROWS }, (_, row) =>
+    Array.from({ length: COLS }, (_, col) => {
+      const variation = Math.floor(prng.next() * 100);
+      let terrain: Terrain = variation < 26 ? 'forest' : variation < 45 ? 'field' : variation < 56 ? 'ruin' : 'meadow';
+      if (variation > 94) terrain = 'water';
+      if (variation > 88 && variation <= 94) terrain = 'peak';
+      const village = villages.find((entry) => entry.col === col && entry.row === row);
+      if (village) terrain = 'village';
+      return { col, row, terrain, variation, revealed: state.discovered.includes(`${col},${row}`) };
+    })
+  );
+  villages.forEach((village) => {
+    tiles[village.row][village.col].terrain = 'village';
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const tile = tileAtIn(tiles, village.col + dc, village.row + dr);
+      if (tile && tile.terrain === 'water') tile.terrain = 'meadow';
+    }
+  });
+  return { tiles, villages };
+}
+
+function revealAround(col: number, row: number) {
+  for (let dr = -1; dr <= 1; dr += 1) {
+    for (let dc = -1; dc <= 1; dc += 1) {
+      const tile = tileAt(col + dc, row + dr);
+      if (tile) tile.revealed = true;
+    }
+  }
+}
+
+function findPath(startCol: number, startRow: number, targetCol: number, targetRow: number) {
+  const queue = [{ col: startCol, row: startRow }];
+  const came = new Map<string, string | null>([[`${startCol},${startRow}`, null]]);
+  while (queue.length) {
+    const current = queue.shift()!;
+    if (current.col === targetCol && current.row === targetRow) break;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const next = { col: current.col + dc, row: current.row + dr };
+      const key = `${next.col},${next.row}`;
+      const tile = tileAt(next.col, next.row);
+      if (tile && isPassable(tile) && !came.has(key)) {
+        came.set(key, `${current.col},${current.row}`);
+        queue.push(next);
+      }
+    }
+  }
+  const targetKey = `${targetCol},${targetRow}`;
+  if (!came.has(targetKey)) return [];
+  const result: { col: number; row: number }[] = [];
+  let key: string | null = targetKey;
+  while (key && key !== `${startCol},${startRow}`) {
+    const [col, row] = key.split(',').map(Number);
+    result.unshift({ col, row });
+    key = came.get(key) ?? null;
+  }
+  return result;
+}
+
+function tileFromPointer(event: PointerEvent) {
+  const rect = canvas.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
+  const y = ((event.clientY - rect.top) / rect.height) * canvas.height;
+  let nearest: Tile | null = null;
+  let nearestDistance = Infinity;
+  for (const tile of world.tiles.flat()) {
+    const point = tilePoint(tile.col, tile.row);
+    const distance = Math.abs(x - point.x) / 55 + Math.abs(y - point.y) / 31;
+    if (distance < nearestDistance && distance < 1.15) {
+      nearest = tile;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+function tilePoint(col: number, row: number) {
+  return { x: 790 + (col - row) * 58, y: 145 + (col + row) * 31 };
+}
+
+function tileAt(col: number, row: number) {
+  return row >= 0 && row < ROWS && col >= 0 && col < COLS ? world.tiles[row][col] : null;
+}
+
+function tileAtIn(tiles: Tile[][], col: number, row: number) {
+  return row >= 0 && row < ROWS && col >= 0 && col < COLS ? tiles[row][col] : null;
+}
+
+function villageAt(col: number, row: number) {
+  return world.villages.find((village) => village.col === col && village.row === row);
+}
+
+function isPassable(tile: Tile) {
+  return tile.terrain !== 'water' && tile.terrain !== 'peak';
+}
+
+function tileKey(tile: Tile) {
+  return `${tile.col},${tile.row}`;
+}
+
+function freshState(): GameState {
+  return {
+    seed: Math.floor(10000 + Math.random() * 89999),
+    col: 1, row: 7, age: 18, heir: 1, stamina: 8, maxStamina: 8,
+    provisions: 7, timber: 3, relics: 0, reputation: 10, legacy: 0, moves: 0, bonds: 0,
+    visited: [], discovered: [], villageBonds: {}, alive: true
+  };
+}
+
+function loadState() {
+  try {
+    const saved = localStorage.getItem(SAVE_KEY);
+    if (saved) return { ...freshState(), ...JSON.parse(saved) } as GameState;
+  } catch {
+    localStorage.removeItem(SAVE_KEY);
+  }
+  return freshState();
+}
+
+function save() {
+  localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+}
+
+function addLog(message: string) {
+  state.visited.unshift(`${state.age}y — ${message}`);
+  state.visited = state.visited.slice(0, 7);
+  if (state.visited.length > 7) state.visited.pop();
+}
+
+function renderLog() {
+  q('.log').innerHTML = state.visited.map((entry) => `<p>${escapeHtml(entry)}</p>`).join('');
+}
+
+function nudge(message: string) {
+  const label = q<HTMLElement>('.tile-copy');
+  label.textContent = message;
+  label.classList.remove('nudge');
+  void label.offsetWidth;
+  label.classList.add('nudge');
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+}
+
+function capitalize(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
