@@ -67,33 +67,48 @@ function init(): void {
     document.body.appendChild(canvas);
   }
 
-  // Initialize graphics
-  scene = new SceneManager(canvas);
-  world = new WorldEnvironment(scene.scene);
+  try {
+    // Initialize graphics
+    scene = new SceneManager(canvas);
+    world = new WorldEnvironment(scene.scene);
 
-  // Initialize game state
-  gameState = {
-    commanders: generateStartingCommanders(),
-    controllerPosition: new THREE.Vector3(0, 0, 0),
-    worldMorale: 0.6,
-    worldApproval: 0.6,
-    age: 0,
-    year: 1,
-    legacy: 0,
-    currentSeason: [],
-    gamePhase: 'playing',
-    cameraTarget: new THREE.Vector3(0, 10, 0),
-  };
+    // Initialize game state
+    gameState = {
+      commanders: generateStartingCommanders(),
+      controllerPosition: new THREE.Vector3(0, 0, 0),
+      worldMorale: 0.6,
+      worldApproval: 0.6,
+      age: 0,
+      year: 1,
+      legacy: 0,
+      currentSeason: [],
+      gamePhase: 'playing',
+      cameraTarget: new THREE.Vector3(0, 10, 0),
+    };
 
-  // Create 3D representations
-  spawnCommanders();
-  spawnSacredGeometry();
+    // Create 3D representations
+    spawnCommanders();
+    spawnSacredGeometry();
 
-  // Setup UI
-  setupUI();
+    // Setup UI
+    setupUI();
 
-  // Start render loop
-  animate();
+    console.log('✓ Game initialized successfully');
+    console.log(`✓ Commanders: ${gameState.commanders.length}`);
+    console.log(`✓ Sacred geometry spawned`);
+
+    // Start render loop
+    animate();
+  } catch (error) {
+    console.error('Fatal error during initialization:', error);
+    document.body.innerHTML = `<pre style="color: #f0dfab; background: #0a1a0d; padding: 20px;">
+ERROR: Failed to initialize game
+
+${error instanceof Error ? error.message : String(error)}
+
+Please check the browser console for details.
+    </pre>`;
+  }
 }
 
 function generateStartingCommanders(): Commander[] {
